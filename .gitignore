@@ -1,0 +1,28 @@
+# Unreal: carpetas que se regeneran solas
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+Build/
+Plugins/**/Binaries/
+Plugins/**/Intermediate/
+
+# Archivos de IDE / proyecto generados
+.vs/
+.vscode/
+.idea/
+*.sln
+*.xcworkspace
+*.xcodeproj
+*.suo
+*.opensdf
+*.sdf
+*.VC.db
+*.VC.opendb
+
+# Sistema
+.DS_Store
+Thumbs.db
+
+# Carpetas personales de developers en Content
+Content/Developers/
