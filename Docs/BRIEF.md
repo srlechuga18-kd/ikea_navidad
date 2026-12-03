@@ -17,10 +17,26 @@ Activación física para IKEA. Hay dos pantallas:
 
 | | |
 |---|---|
-| Proporción del LED | **4:3** |
+| Proporción del LED | **4:3**, físico **4 × 3 m**, activo desde el piso |
 | Resolución de trabajo | **1920×1440** (la de las referencias). La resolución final del LED está pendiente |
 | PC del LED | Windows, **RTX 3070 8 GB**. El resto de las specs está pendiente |
 | Comunicación | **Un solo sentido**: Mac Mini → Unreal |
+
+## 2.1 Geometría física (anteproyecto del boceto de encuadre)
+
+| | |
+|---|---|
+| Cámara real | **Sony A7 III** (full frame 36×24), lente **50 mm**, foto **3:2**, nivelada |
+| Altura de la cámara | **0.90 m** |
+| Cámara → pantalla | **5.25 m** |
+| Familia / sillón | Sillón de **2.4 m**; plano de la familia a **4.40 m** de la cámara, a **0.85 m** de la pantalla |
+| Zona del LED que sale en la foto | **3.78 × 2.52 m** centrada en la cámara: horizontalmente ±1.89 m (≈11 cm de margen por lado); verticalmente de **-0.36 m a 2.16 m** (abajo sale piso/tapete real) |
+
+**Consecuencias para Unreal:**
+- La cámara virtual tiene que estar donde está la real (0.90 m de altura, 5.25 m del LED), y su encuadre tiene que coincidir exactamente con el rectángulo del LED (4 × 3 m, desde el piso). Eso es una **proyección off-axis** (lens shift): la cámara está a 0.90 m pero el centro del LED está a 1.50 m. La CineCamera de Unreal no trae lens shift nativo → se resuelve con una clase C++ pequeña (recomendado) o con SceneCapture + recorte.
+- **Los 84 cm de arriba del LED nunca salen en la foto** (solo los ve el público en vivo).
+- **El sillón y las personas tapan la franja baja y central del LED**: respaldo ≈ 0.84 m y cabezas ≈ 1.3 m proyectados sobre el LED. Lo que más se ve en la foto: la franja de ~1.3 a 2.16 m y los costados.
+- La composición de la referencia (pensada como imagen 4:3 completa) se tiene que **reacomodar**: los cuadros quedarían cortados por arriba y la credenza quedaría detrás de las personas.
 
 ## 3. Flujo de la pantalla LED (máquina de estados)
 
@@ -68,6 +84,7 @@ Referencias en `Docs/Referencias/`:
 
 - `01_sala_generica.png`: sala sin decorar
 - `02_sala_decorada.png`: sala decorada (estado final)
+- **`03_foto_final_v2.png`: referencia vigente (v2 de arte, 3 dic).** Es la foto final 3:2: el sillón y el frente del tapete son físicos; vitrina, cuadros, repisa, lámpara de pie, pino, piso de madera y la continuación del tapete son del LED. Las referencias 01/02 quedan como guía de estilo.
 - `UI_01_bienvenida.png`, `UI_02_hora_de_la_foto.png`, `UI_03_cuenta_regresiva.png`: diseños de la UI
 
 **Notas de composición:**
@@ -75,6 +92,8 @@ Referencias en `Docs/Referencias/`:
 - El sillón es **físico**: el piso y el tapete del LED tienen que "continuar" el espacio real. La escala de la sala debe ser **1:1 con el mundo real** para que la foto se vea creíble.
 - Iluminación cálida de interior. Luz de ventana desde la izquierda.
 - Cambios de genérica a decorada: arte de los cuadros, luces y esferas del pino, moños, estrellas, guirnaldas con luces en la repisa y la credenza, botas navideñas, estrella de papel, casitas, velas, arbolitos de madera, domo de vidrio, ramas con berries y regalos bajo el pino.
+
+**Notas de la v2:** la sala virtual queda con la pared del fondo a ~2.25 m detrás del LED. En el render, el sillón casi toca el LED (patas traseras a ~0 m), mientras que el boceto de montaje dice 0.85 m: confirmar la posición real. El tapete cruza el plano del LED: el tapete físico y el virtual tienen que coincidir en color, textura y ancho (~3.1 m).
 
 ## 7. Pendientes, por prioridad
 
