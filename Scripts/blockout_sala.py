@@ -31,10 +31,11 @@ MESHES = {
 # X = profundidad detras del LED, Y = izquierda(-)/derecha(+), Z = altura desde el piso real.
 PIEZAS = [
     # --- Cuarto (sin techo por ahora: llega en la leccion de iluminacion) ---
+    # Paredes de 4 m: el rayo que pasa por el borde de ARRIBA del LED pega en la pared del fondo a ~3.9 m.
     ("Piso",              "cube",    0, 235, -310,  310,  -2,   0),
-    ("ParedFondo",        "cube",  225, 235, -310,  310,   0, 280),
-    ("ParedIzq",          "cube",    0, 235, -310, -300,   0, 280),
-    ("ParedDer",          "cube",    0, 235,  300,  310,   0, 280),
+    ("ParedFondo",        "cube",  225, 235, -310,  310,   0, 400),
+    ("ParedIzq",          "cube",    0, 235, -310, -300,   0, 400),
+    ("ParedDer",          "cube",    0, 235,  300,  310,   0, 400),
     ("Zoclo",             "cube",  223, 225, -300,  300,   0,   8),
     # --- Muebles y decoracion base (sala generica) ---
     ("Vitrina",           "cube",  185, 225, -239, -145,   0, 197),
