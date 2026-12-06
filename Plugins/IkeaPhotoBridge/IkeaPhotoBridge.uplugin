@@ -1,0 +1,7 @@
+{
+  "FileVersion": 3, "Version": 1, "VersionName": "0.2.0",
+  "FriendlyName": "IKEA Photo Opportunity Bridge",
+  "Description": "Local WebSocket client for the touch application's protocol v1. Source plugin; compile with your Unreal version.",
+  "Category": "Networking", "CanContainContent": false,
+  "Modules": [{ "Name": "IkeaPhotoBridge", "Type": "Runtime", "LoadingPhase": "Default" }]
+}

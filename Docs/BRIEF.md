@@ -20,7 +20,7 @@ Activación física para IKEA. Hay dos pantallas:
 | Proporción del LED | **4:3**, físico **4 × 3 m**, activo desde el piso |
 | Resolución de trabajo | **1920×1440** (la de las referencias). La resolución final del LED está pendiente |
 | PC del LED | Windows, **RTX 3070 8 GB**. El resto de las specs está pendiente |
-| Comunicación | **Un solo sentido**: Mac Mini → Unreal |
+| Comunicación | **WebSocket** con la Mac del touch (servidor) ↔ Unreal (cliente). Ver §5 |
 
 ## 2.1 Geometría física (anteproyecto del boceto de encuadre)
 
@@ -45,38 +45,36 @@ Activación física para IKEA. Hay dos pantallas:
 | `BIENVENIDA` | 1, 2, 8, 9 | UI "Una Navidad para conservar" sobre la sala con overlay rojo | Arranque / mensaje de reset |
 | `SALA_GENERICA` | 3 a 3.3 | Sala sin decorar. Unreal guarda las 3 selecciones en silencio | Inicio del quiz + 3 selecciones |
 | `DECORANDO` | 4 | Animación motion: aparecen los objetos elegidos | Mensaje "decorar" |
-| `PREPARATE_FOTO` | 5 | Sala decorada + UI "¡Hora de la foto! Toma asiento en el sillón" | Automático al terminar la animación (duración fija) |
+| `PREPARATE_FOTO` | 5 | Sala decorada + UI "¡Hora de la foto! Toma asiento en el sillón" | Unreal termina la animación y manda `scene.ready` |
 | `CUENTA_REGRESIVA` | 6 | Número grande blanco con contorno dorado + voz | Mensaje "cuenta regresiva" |
 | `FOTO_TOMADA` | 7 | Sala decorada, sin UI | Mensaje / fin de la cuenta |
 
-**Duración de la animación de decorado:** fija y **acordada con el equipo de la touch**, porque la touch espera ese tiempo antes de habilitar su botón. Valor pendiente: ___ s.
+**Duración de la animación de decorado:** libre. Al terminar, Unreal manda `scene.ready` y hasta entonces la touch habilita el siguiente paso (ver §5). El mapeo de estos estados a las pantallas del protocolo se define en la lección 12.
 
-## 4. Selecciones del quiz
+## 4. Selecciones del quiz (IDs del touch, `src/shared/quiz.ts`)
 
-3 preguntas × 3 opciones = **9 objetos**. Cada pregunta corresponde a un grupo distinto de objetos.
+Índices **base cero** en el protocolo. En nuestros Data Assets: `Pregunta = questionIndex + 1`, `Opcion = optionIndex + 1`.
 
-| Pregunta | Opción 1 | Opción 2 | Opción 3 |
-|---|---|---|---|
-| 1 | ? | ? | ? |
-| 2 | ? | ? | ? |
-| 3 | ? | ? | ? |
+| Pregunta | questionId | Opción 0 | Opción 1 | Opción 2 |
+|---|---|---|---|---|
+| ¿Cómo te gusta vivir la Navidad? | `christmas-style` | `joy-play` (alegría y juego) | `calm-closeness` (calma y cercanía) | `excitement-surprise` (emoción y sorpresa) |
+| ¿Qué disfrutas más de estar juntos? | `being-together` | `laugh-together` (reírnos de todo) | `unhurried-conversation` (platicar sin prisa) | `new-memories` (crear nuevos recuerdos) |
+| ¿Qué te gustaría llevarte de esta Navidad? | `christmas-memory` | `fun-moments` (momentos divertidos) | `peace` (sensación de paz) | `meet-again` (ganas de volver a reunirnos) |
 
-Pendiente: ¿qué elementos de la sala decorada corresponden a cada opción?
+⚠️ **Por definir:** qué cambia en la sala con cada opción. El equipo de touch asume "colores/variables por respuesta, sin geometrías adicionales" y "la regla de paletas está pendiente"; el planteamiento original del LED era objetos que aparecen en una animación de decorado. Hay que decidirlo con dirección creativa.
 
-## 5. Mensajes Mac Mini → Unreal (propuesta, por confirmar)
+## 5. Comunicación touch ↔ Unreal (contrato v1 del kit 0.2.0, 3 dic)
 
-Propuesta inicial: **OSC sobre UDP** (va en un solo sentido, es ligero y funciona en builds empaquetados). La alternativa se decide en la lección 11.
+- **WebSocket** `ws://IP_MAC:8787`. La app Electron del touch es el **servidor**; Unreal es el **cliente** (plugin `IkeaPhotoBridge`, C++ con delegates para Blueprints). Token compartido, sólo LAN.
+- **Dos sentidos:** Unreal responde `scene.ready` cuando termina el armado → ya **no hace falta una duración fija** de animación.
+- Cada mensaje trae el **estado completo** (pantalla, respuestas, revisión). Al reconectar llega un `state.snapshot` (restaurar sin re-animar).
+- Eventos: `session.started`, `app.state_changed`, `quiz.answer_changed` (por cada tap, antes de Continuar), `countdown.tick` (10…0), `state.snapshot`, `scene.ready`, `session.reset`, `command.rejected`.
+- Pantallas: `welcome`, `registration.name`, `registration.email`, `quiz`, `scene.building`, `scene.ready`, `photo.prepare`, `photo.countdown`, `photo.capture`, `photo.preview`, `delivery`, `complete`, `error`.
+- Retake: vuelve a `photo.prepare` **sin** reiniciar el set. Sólo `session.reset` limpia.
+- Herramientas: `tools/unreal/monitor.html` (simula Unreal u observa) y la app macOS del touch (puede correr en la misma Mac: `ws://127.0.0.1:8787`).
+- Configuración (URL/token) debe poder cambiarse sin recompilar en el build del LED.
 
-| Dirección OSC | Argumentos | Efecto |
-|---|---|---|
-| `/ikea/reset` | (ninguno) | → `BIENVENIDA` |
-| `/ikea/inicio` | (ninguno) | → `SALA_GENERICA` |
-| `/ikea/seleccion` | `int pregunta (1-3)`, `int opcion (1-3)` | Guarda la selección |
-| `/ikea/decorar` | (ninguno) | → `DECORANDO` → `PREPARATE_FOTO` |
-| `/ikea/cuenta` | (ninguno) | → `CUENTA_REGRESIVA` |
-| `/ikea/foto` | (ninguno) | → `FOTO_TOMADA` |
-
-Puerto e IP: pendientes.
+**Otras decisiones del kit:** conteo de **10 s** iniciado por staff; foto impresa **8×6" (4:3)** recortada al centro de la toma 3:2 → los costados de la foto se pierden (en la pared del fondo quedan ~±2.4 m visibles en vez de ±2.7 m). Fechas: **10 dic revisión interna**, **15 build final**, **16 ensayo**, **17 instalación**.
 
 ## 6. Dirección visual
 
@@ -97,7 +95,7 @@ Referencias en `Docs/Referencias/`:
 
 ## 7. Pendientes, por prioridad
 
-1. 🔴 Formato final de los mensajes y la duración de la animación, acordados con el equipo de la touch
+1. 🔴 Qué cambia en la sala por cada opción: objetos que aparecen vs. colores/variables (ver §4)
 2. 🔴 Acceso a una PC con Windows para el build (antes del 10 de diciembre)
 3. 🔴 Modelos 3D de la sala y de los objetos decorativos: ¿quién los hace o de dónde salen?
 4. 🟡 Relación de las 9 opciones con los objetos
