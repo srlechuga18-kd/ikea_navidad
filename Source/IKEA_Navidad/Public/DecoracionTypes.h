@@ -15,6 +15,21 @@ enum class EAnimacionAparicion : uint8
 	Desvanecer  UMETA(DisplayName = "Aparecer con fade")
 };
 
+/**
+ * Los estados de la pantalla LED. Varias pantallas del touch caen en el mismo estado
+ * (ej. welcome, registration.name y registration.email son todas "Bienvenida").
+ */
+UENUM(BlueprintType)
+enum class EEstadoLED : uint8
+{
+	Bienvenida       UMETA(DisplayName = "Bienvenida"),        // UI de bienvenida, sala sin decorar
+	SalaGenerica     UMETA(DisplayName = "Sala generica"),     // durante el quiz, sin UI
+	Decorando        UMETA(DisplayName = "Decorando"),         // animacion de decorado -> scene.ready
+	PrepararFoto     UMETA(DisplayName = "Preparar foto"),     // sala decorada + UI "Hora de la foto"
+	CuentaRegresiva  UMETA(DisplayName = "Cuenta regresiva"),  // numeros 10...0
+	FotoTomada       UMETA(DisplayName = "Foto tomada")        // sala decorada, sin UI (captura y preview)
+};
+
 /** Una respuesta del quiz: que opcion (1-3) se eligio en que pregunta (1-3). */
 USTRUCT(BlueprintType)
 struct FSeleccionQuiz

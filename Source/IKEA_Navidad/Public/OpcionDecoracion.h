@@ -23,6 +23,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quiz", meta = (ClampMin = "1", ClampMax = "3"))
 	int32 Opcion = 1;
 
+	/** ID de la pregunta en el protocolo del touch (ej. "christmas-style"). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quiz|Protocolo")
+	FString QuestionId;
+
+	/** ID de la opcion en el protocolo del touch (ej. "joy-play"). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quiz|Protocolo")
+	FString OptionId;
+
 	/** Nombre legible (para depurar y para la UI si hiciera falta). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quiz")
 	FText Nombre;
@@ -42,4 +50,12 @@ public:
 	/** Busca en una lista la opcion de (Pregunta, Opcion). Regresa None si no esta. */
 	UFUNCTION(BlueprintPure, Category = "Quiz")
 	static UOpcionDecoracion* Buscar(const TArray<UOpcionDecoracion*>& Lista, int32 InPregunta, int32 InOpcion);
+
+	/** Busca en una lista la opcion por sus IDs del protocolo. Regresa None si no esta. */
+	UFUNCTION(BlueprintPure, Category = "Quiz")
+	static UOpcionDecoracion* BuscarPorId(const TArray<UOpcionDecoracion*>& Lista, const FString& InQuestionId, const FString& InOptionId);
+
+	/** Convierte los indices del protocolo (base cero: 0,1,2) a nuestra seleccion (1,2,3). */
+	UFUNCTION(BlueprintPure, Category = "Quiz")
+	static FSeleccionQuiz SeleccionDesdeIndices(int32 QuestionIndex, int32 OptionIndex);
 };
