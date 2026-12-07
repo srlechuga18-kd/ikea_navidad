@@ -19,7 +19,7 @@ Activación física para IKEA. Hay dos pantallas:
 |---|---|
 | Proporción del LED | **4:3**, físico **4 × 3 m**, activo desde el piso |
 | Resolución de trabajo | **1920×1440** (la de las referencias). La resolución final del LED está pendiente |
-| PC del LED | Windows, **RTX 3070 8 GB**. El resto de las specs está pendiente |
+| PC del LED | **Alienware Aurora R13**: Intel Core i7-12700KF, 32 GB DDR5, SSD 1 TB, **RTX 5070 12 GB GDDR7** (Windows). Pendiente: salida al procesador del LED (puerto y resolución) |
 | Comunicación | **WebSocket** con la Mac del touch (servidor) ↔ Unreal (cliente). Ver §5 |
 
 ## 2.1 Geometría física (anteproyecto del boceto de encuadre)
@@ -96,7 +96,7 @@ Referencias en `Docs/Referencias/`:
 ## 7. Pendientes, por prioridad
 
 1. 🔴 Qué cambia en la sala por cada opción: objetos que aparecen vs. colores/variables (ver §4)
-2. 🔴 Acceso a una PC con Windows para el build (antes del 10 de diciembre)
+2. 🔴 PC del LED conseguida (Aurora R13 + RTX 5070): instalar Windows al día, driver NVIDIA reciente, Visual Studio 2022 (C++) y UE 5.8; prueba larga de estabilidad; confirmar resolución de entrada del procesador LED
 3. 🔴 Modelos 3D de la sala y de los objetos decorativos: ¿quién los hace o de dónde salen?
 4. 🟡 Relación de las 9 opciones con los objetos
 5. 🟡 Audio de la voz de la cuenta regresiva
