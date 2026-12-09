@@ -12,10 +12,11 @@ Que hace:
      ANCLA_SALA = donde queda el origen de arte respecto a nuestro LED (X=0). Muevelo/giralo en el
      editor para acomodar el encuadre: la sala lo sigue en vivo, y se conserva en cada reimportacion.
   4. Apaga las luces de Blender (la iluminacion final es el rig ILU_ de la carpeta Iluminacion).
-  5. Esconde el blockout (BLK_), que ya no hace falta para ver la sala.
+  5. Arma los materiales de producto IKEA (M_IKEA_Producto) con <sala>_materiales.json.
+  6. Esconde el blockout (BLK_), que ya no hace falta para ver la sala.
 Todo en una transaccion: Cmd+Z lo deshace.
 """
-import unreal, os, glob, math
+import unreal, os, glob, math, json, re
 
 actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 proyecto = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())
@@ -47,6 +48,200 @@ def obtener_ancla():
     # Static, igual que las mallas importadas: Unreal no deja colgar actores Static de un padre Movable
     ancla.root_component.set_mobility(unreal.ComponentMobility.STATIC)
     return ancla
+
+
+MASTER_PRODUCTO = "/Game/IKEA/Materials/M_IKEA_Producto"
+DESTINO_AUTO = "/Game/IKEA/Materials/Auto"
+
+
+def limpiar(txt):
+    return "".join(c if c.isalnum() else "_" for c in txt).strip("_")
+
+
+def normalizar(txt):
+    return "".join(c for c in txt.lower() if c.isalnum())
+
+
+def importar_textura(ruta, srgb, normal=False):
+    """Importa (o reimporta) una textura en Materiales/Auto/Texturas con el tipo correcto."""
+    if not ruta or not os.path.isfile(ruta):
+        return None
+    nombre_asset = "T_" + limpiar(os.path.splitext(os.path.basename(ruta))[0])
+    carpeta_tex = DESTINO_AUTO + "/Texturas"
+    tarea = unreal.AssetImportTask()
+    tarea.filename = ruta
+    tarea.destination_path = carpeta_tex
+    tarea.destination_name = nombre_asset
+    tarea.automated = True
+    tarea.replace_existing = True
+    tarea.save = True
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([tarea])
+    tex = unreal.EditorAssetLibrary.load_asset(carpeta_tex + "/" + nombre_asset)
+    if tex is None:
+        unreal.log_warning("[IKEA] No pude importar " + ruta)
+        return None
+    if normal:
+        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
+        tex.set_editor_property("srgb", False)
+    else:
+        tex.set_editor_property("srgb", srgb)
+        if not srgb:
+            tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_MASKS)
+    unreal.EditorAssetLibrary.save_loaded_asset(tex)
+    return tex
+
+
+def crear_instancia(datos, master):
+    """Crea o actualiza MI_IKEA_<material> hija de M_IKEA_Producto."""
+    mel = unreal.MaterialEditingLibrary
+    nombre = "MI_IKEA_" + limpiar(datos["material"])
+    ruta = DESTINO_AUTO + "/" + nombre
+    mi = unreal.EditorAssetLibrary.load_asset(ruta) if unreal.EditorAssetLibrary.does_asset_exist(ruta) else None
+    if mi is None:
+        mi = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+            nombre, DESTINO_AUTO, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    mel.set_material_instance_parent(mi, master)
+    color = importar_textura(datos.get("color"), srgb=True)
+    if color:
+        mel.set_material_instance_texture_parameter_value(mi, "ColorTex", color)
+    mr = importar_textura(datos.get("metalrug"), srgb=False)
+    if mr:
+        mel.set_material_instance_texture_parameter_value(mi, "MetalRugTex", mr)
+    n = importar_textura(datos.get("normal"), srgb=False, normal=True)
+    if n:
+        mel.set_material_instance_texture_parameter_value(mi, "NormalTex", n)
+    mel.set_material_instance_scalar_parameter_value(mi, "UsarMetalRugTex", 1.0 if mr else 0.0)
+    mel.set_material_instance_scalar_parameter_value(mi, "Rugosidad", datos.get("rugosidad", 0.5))
+    mel.set_material_instance_scalar_parameter_value(mi, "Metal", datos.get("metal", 0.0))
+    mel.set_material_instance_scalar_parameter_value(mi, "UsarRecorte", 1.0 if datos.get("recorte") else 0.0)
+    mel.update_material_instance(mi)
+    unreal.EditorAssetLibrary.save_loaded_asset(mi)
+    return mi
+
+
+def asignar_por_material(componentes, material_blender, nuevo):
+    """Pone 'nuevo' en cada slot cuyo material importado venga del material de Blender indicado.
+    Los slots se llaman "0", "1"...; lo que conserva el nombre de Blender es el material importado:
+    MI_<nombre USD>[_N][_TwoSided][_N]  (USD cambia "-", "." y acentos por "_")."""
+    prim = re.sub(r"[^A-Za-z0-9_]", "_", material_blender)
+    if prim[:1].isdigit():
+        prim = "_" + prim
+    patron = re.compile(r"^MI_" + re.escape(prim) + r"(_\d+)?(_TwoSided)?(_\d+)?$")
+    asignados = 0
+    for c in componentes:
+        for i in range(c.get_num_materials()):
+            actual = c.get_material(i)
+            if actual is not None and patron.match(actual.get_name()):
+                c.set_material(i, nuevo)
+                asignados += 1
+    return asignados
+
+
+# Tabla de materiales hechos a mano: material de Blender (con el sufijo _mat del export) -> asset nuestro.
+# Para agregar uno: el nombre sale del log "[IKEA] Materiales..." o de reporte_materiales.txt + "_mat".
+MATERIALES_FIJOS = {
+    "SimplygonCastMaterial_001_mat": "/Game/IKEA/Materials/M_IKEA_Vidrio",  # vidrio de los marcos RODALM
+    "Glass_mat": "/Game/IKEA/Materials/M_IKEA_Vidrio",                      # puertas del HEMNES
+    "Glass04_001_mat": "/Game/IKEA/Materials/M_IKEA_VidrioColor",           # florero de vidrio ambar (Decorative_set_01_007)
+    "Material__207_mat": "/Game/IKEA/Materials/M_IKEA_Vidrio",               # Glass.001
+    "needles_mat": "/Game/IKEA/Materials/M_IKEA_Pino",                      # agujas del pino (Color Ramp en Blender)
+}
+
+
+def aplicar_materiales_fijos(nuevos):
+    componentes = []
+    for a in nuevos:
+        componentes += list(a.get_components_by_class(unreal.StaticMeshComponent))
+    for material_blender, ruta in MATERIALES_FIJOS.items():
+        asset = unreal.EditorAssetLibrary.load_asset(ruta) if unreal.EditorAssetLibrary.does_asset_exist(ruta) else None
+        if asset is None:
+            unreal.log_warning("[IKEA] Tabla: no existe " + ruta + " (para " + material_blender + ")")
+            continue
+        n = asignar_por_material(componentes, material_blender, asset)
+        if n:
+            unreal.log("[IKEA] Tabla: {} -> {} ({} slots)".format(material_blender, asset.get_name(), n))
+        else:
+            unreal.log_warning("[IKEA] Tabla: '{}' no encontro slots".format(material_blender))
+
+
+MASTER_AJUSTE = "/Game/IKEA/Materials/M_IKEA_Ajuste"
+
+
+def aplicar_materiales_ajuste(ajustes, componentes):
+    """Materiales que en Blender ajustan el color (Hue/Sat/Value, Mix multiplicar, color plano) -> M_IKEA_Ajuste."""
+    if not ajustes:
+        return
+    master = unreal.EditorAssetLibrary.load_asset(MASTER_AJUSTE) if unreal.EditorAssetLibrary.does_asset_exist(MASTER_AJUSTE) else None
+    if master is None:
+        unreal.log_warning("[IKEA] No existe " + MASTER_AJUSTE + ": me salto {} materiales con ajuste de color.".format(len(ajustes)))
+        return
+    mel = unreal.MaterialEditingLibrary
+    for datos in ajustes:
+        nombre = "MI_IKEA_" + limpiar(datos["material"])
+        ruta = DESTINO_AUTO + "/" + nombre
+        mi = unreal.EditorAssetLibrary.load_asset(ruta) if unreal.EditorAssetLibrary.does_asset_exist(ruta) else None
+        if mi is None:
+            mi = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+                nombre, DESTINO_AUTO, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+        mel.set_material_instance_parent(mi, master)
+        color = importar_textura(datos.get("color"), srgb=True)
+        if color:
+            mel.set_material_instance_texture_parameter_value(mi, "ColorTex", color)
+        mel.set_material_instance_scalar_parameter_value(mi, "UsarColorTex", 1.0 if color else 0.0)
+        base = datos.get("color_base") or [1.0, 1.0, 1.0]
+        mel.set_material_instance_vector_parameter_value(mi, "ColorBase", unreal.LinearColor(base[0], base[1], base[2], 1.0))
+        t = datos.get("tinte") or [1.0, 1.0, 1.0]
+        mel.set_material_instance_vector_parameter_value(mi, "Tinte", unreal.LinearColor(t[0], t[1], t[2], 1.0))
+        mel.set_material_instance_scalar_parameter_value(mi, "Brillo", float(datos.get("brillo", 1.0)))
+        rug = importar_textura(datos.get("rugosidad_tex"), srgb=False)
+        if rug:
+            mel.set_material_instance_texture_parameter_value(mi, "RugTex", rug)
+        mel.set_material_instance_scalar_parameter_value(mi, "UsarRugTex", 1.0 if rug else 0.0)
+        mel.set_material_instance_scalar_parameter_value(mi, "Rugosidad", float(datos.get("rugosidad", 0.6)))
+        n = importar_textura(datos.get("normal"), srgb=False, normal=True)
+        if n:
+            mel.set_material_instance_texture_parameter_value(mi, "NormalTex", n)
+        mel.update_material_instance(mi)
+        unreal.EditorAssetLibrary.save_loaded_asset(mi)
+        k = asignar_por_material(componentes, datos["material"], mi)
+        notas = " | notas: " + "; ".join(datos["notas"]) if datos.get("notas") else ""
+        if k:
+            unreal.log("[IKEA] Ajuste: {} -> {} slots{}".format(nombre, k, notas))
+        else:
+            unreal.log_warning("[IKEA] Ajuste: {} no encontro slots{}".format(nombre, notas))
+
+
+def aplicar_materiales_producto(nuevos):
+    """Lee <sala>_materiales.json (lo escribe exportar_usd.py) y asigna MI_IKEA_* por nombre de material."""
+    ruta_json = os.path.join(carpeta, nombre + "_materiales.json")
+    if not os.path.isfile(ruta_json):
+        unreal.log_warning("[IKEA] No hay " + os.path.basename(ruta_json) + " (exporta otra vez con exportar_usd.py).")
+        return
+    master = unreal.EditorAssetLibrary.load_asset(MASTER_PRODUCTO)
+    if master is None:
+        unreal.log_error("[IKEA] No encontre " + MASTER_PRODUCTO)
+        return
+    with open(ruta_json, encoding="utf-8") as f:
+        receta = json.load(f)
+    lista = receta["producto"] if isinstance(receta, dict) else receta
+    ajustes = receta.get("ajuste", []) if isinstance(receta, dict) else []
+    # La tabla manual (MATERIALES_FIJOS) manda: esos materiales no se tocan aqui
+    lista = [d for d in lista if d["material"] not in MATERIALES_FIJOS]
+    ajustes = [d for d in ajustes if d["material"] not in MATERIALES_FIJOS]
+    componentes = []
+    for a in nuevos:
+        componentes += list(a.get_components_by_class(unreal.StaticMeshComponent))
+    for datos in lista:
+        mi = crear_instancia(datos, master)
+        asignados = asignar_por_material(componentes, datos["material"], mi)
+        if asignados:
+            unreal.log("[IKEA] {} -> {} slots".format(mi.get_name(), asignados))
+        else:
+            ejemplo = sorted({c.get_material(i).get_name() for c in componentes
+                              for i in range(c.get_num_materials()) if c.get_material(i)})[:20]
+            unreal.log_warning("[IKEA] {} no encontro slots para '{}'. Materiales de ejemplo: {}".format(
+                mi.get_name(), datos["material"], ejemplo))
+    aplicar_materiales_ajuste(ajustes, componentes)
 
 
 with unreal.ScopedEditorTransaction("Importar sala " + nombre):
@@ -175,7 +370,11 @@ with unreal.ScopedEditorTransaction("Importar sala " + nombre):
                 activadas += 1
     unreal.log("[IKEA] Nanite activado en {} mallas.".format(activadas))
 
-    # 5. Esconder el blockout
+    # 5. Materiales de producto IKEA (los que el USD no trae completos)
+    aplicar_materiales_producto(nuevos)
+    aplicar_materiales_fijos(nuevos)
+
+    # 6. Esconder el blockout
     for a in actors.get_all_level_actors():
         if a.get_actor_label().startswith("BLK_") or a.get_actor_label() == "REF_LED":
             a.set_actor_hidden_in_game(True)
