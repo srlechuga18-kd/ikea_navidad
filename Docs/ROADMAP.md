@@ -1,69 +1,51 @@
-# Roadmap: IKEA Navidad, pantalla LED
+# Roadmap: IKEA Navidad, pantalla LED (actualizado 8 dic, noche)
 
-Evento: **17 de diciembre de 2026**. Leyenda: 👤 Alex · 🤖 Claude · 👥 Equipo (otros)
+Fechas del equipo: **10 dic revisión interna** · **15 build final** · **16 ensayo** · **17 instalación / evento**.
+Leyenda: 👤 Alex · 🤖 Claude · 👥 Equipo
 
----
+## ✅ Hecho
+| Fase | Lecciones | Resultado |
+|---|---|---|
+| 0. Setup | — | UE 5.8, proyecto C++, GitHub + LFS, brief y docs |
+| 1. Set y cámara | 1–4 | Cámara off-axis calibrada al montaje nuevo (LED 3×2.5, cámara a 4 m y 1.25 m) |
+| 2. Datos | 5 | 9 opciones del quiz como Data Assets con los IDs reales del touch |
+| 3. Conexión | 11–12 | Touch ↔ Unreal por WebSocket; máquina de estados de punta a punta (retake y reconexión incluidos) |
+| 4a. Assets | 10 | Pipeline Blender → USD → Unreal con `ANCLA_SALA`; sala v0006 en el LED |
 
-## Fase 0: Setup (2 de diciembre) ✅ casi listo
-- ✅ 👤 Instalar UE 5.8, crear proyecto `IKEA_Navidad`, subirlo a GitHub con LFS
-- ✅ 🤖 Brief, referencias, `.gitignore` / `.gitattributes`
-- ⬜ 👤 Revisar iCloud (Documentos) y activar el plugin de Python
+## Fase 4b: Que se vea como la referencia (9 y 10 dic), meta: revisión del 10
+| Orden | Lección | Qué queda listo |
+|---|---|---|
+| 1 | **7. Iluminación** | Sala cerrada (techo), luz cálida de interior, lámpara encendida, Lumen, **exposición fija** |
+| 2 | **6. Materiales** | Ajuste de lo que llega del USD: madera, tela, vidrio, muros, emisivos; texturas sin patrones que provoquen moiré |
+| 3 | **9. Animación** | Aparición animada de los objetos al decorar (Timelines, `EAnimacionAparicion`, `Retraso`); `scene.ready` al terminar |
+| 4 | **UMG** | UI de bienvenida, "¡Hora de la foto!" y cuenta regresiva 10…0 |
+- 🎯 **Demo del 10:** la sala de arte iluminada, decorándose con animación según el quiz real, con su UI.
 
-## Fase 1: El set y la cámara (2 y 3 de diciembre) · Lección 4: Gameplay Framework
-- 🤖 Lección: GameMode, Pawn, PlayerController, cámaras
-- 🤖 Configurar resolución 1920×1440 y el mapa por defecto en los `.ini`
-- 🤖 Script de Python que arma el **blockout** de la sala a escala real (cajas con las medidas de los muebles)
-- 👤 GameMode propio sin pawn, **CineCameraActor** fija con el encuadre de la referencia
-- 👤 Ajustar el blockout hasta que la toma coincida con `01_sala_generica.png`
+## Fase 4c: Pulido (11 dic)
+- **8. Niagara:** brillos al aparecer los objetos.
+- **Audio:** voz de la cuenta regresiva.
+- Decoración: placeholders de Fab → modelos de arte cuando lleguen (mismo pipeline).
 
-## Fase 2: Las opciones como datos (4 de diciembre) · Lección 5: Data Assets
-- 🤖 Lección: Data Assets, Structs, Enums
-- 🤖 Script que crea los 9 Data Assets de prueba
-- 👤 `BP_ObjetoDecorativo` y la relación pregunta/opción → objeto
-- 👥 **Definir qué objeto es cada una de las 9 opciones**
+## Fase 5: Build para el LED (12 al 14 dic)
+- **13. Rendimiento** en la RTX 5070: medir, decidir ray tracing por hardware sí/no, ajustar calidad.
+- **14. Empaquetado:** build de Windows, modo kiosko (pantalla completa, sin cursor, arranque automático), reinicio automático si se cae.
+- 🤖 URL y token del touch configurables sin recompilar (archivo de configuración), checklist del día del evento y plan B.
+- 👤 Prueba larga de estabilidad (varias horas encendido).
+- 🎯 **15 dic: build final.**
 
-## Fase 3: Conexión de punta a punta (5 y 6 de diciembre) · Lecciones 11 y 12: Mensajes y estados
-- 🤖 Lecciones: OSC en Unreal, máquina de estados con Enum
-- 🤖 **Spec del protocolo** para el equipo de la touch
-- 🤖 **Simulador del Mac Mini** (script que manda los mensajes) para probar sin depender del equipo
-- 👤 `BP_ExperienceManager`: recibe mensajes → cambia de estado → avisa al set con dispatchers
-- 👥 Implementar el envío desde el Mac Mini y acordar la duración de la animación
-- 🎯 **Meta:** versión fea pero completa, del quiz al LED
+## Fase 6: Pruebas reales (14 al 16 dic)
+- LED + Sony + touch en red local: calibrar brillo del LED vs. exposición de la cámara, revisar moiré, afinar `ANCLA_SALA` con la foto real.
+- **16 dic: ensayo.** **17 dic: instalación / evento.** 🎄
 
-## Fase 4: Que se vea como la referencia (7 al 10 de diciembre) · Lecciones 6 a 10 + UMG + Audio
-- **L6 Materiales**: madera, tela, verde mate de los muebles, emisivos de las luces
-- **L7 Iluminación**: Lumen, luz de ventana, luces cálidas, exposición, post-proceso
-- **L8 Niagara**: brillos y destellos al aparecer los objetos
-- **L9 Animación**: Timelines + **Sequencer** para la animación de decorar
-- **L10 Assets**: importar modelos, escala, colisiones, LODs
-- **UMG**: UI de bienvenida, "¡Hora de la foto!" y cuenta regresiva
-- **Audio**: voz de la cuenta regresiva
-- 🤖 Las lecciones, scripts de importación y materiales en lote, revisión de tus screenshots contra la referencia
-- 👤 El montaje completo del set, la animación y la UI
-- 👥 **Modelos 3D** (lo antes posible, a más tardar el 6), tipografías, logo, audio de la voz
-
-## Fase 5: Build para el LED (11 y 12 de diciembre) · Lecciones 13 y 14: Rendimiento y empaquetado
-- 🤖 Configuración de kiosko (fullscreen, sin cursor, arranque directo), script de arranque y auto-reinicio para Windows, checklist
-- 👤 Medir rendimiento en la RTX 3070, ajustar, empaquetar el build de Windows
-- 👥 **Acceso a la PC Windows** (a más tardar el 10)
-
-## Fase 6: Pruebas reales (13 al 16 de diciembre) · Colchón
-- 👤 Pruebas con la touch real, la cámara real y el LED (o una pantalla 4:3)
-- 🤖 Checklist del día del evento y plan B si algo falla
-- 👥 Ajustes que pida el cliente
-
-## Fase 7: 🎄 Evento (17 de diciembre)
+## Pendientes del equipo
+| Pendiente | Lo necesitamos para |
+|---|---|
+| Qué cambia en la sala con cada una de las 9 opciones | Ya (animación y decoración) |
+| Modelos de la decoración navideña (o OK para usar Fab) | 10–11 dic |
+| Arte: bajar la planta DAKSJUS (~880k → ~100k polígonos) y, si se puede, el pino; mantener el mismo origen | Próxima versión del `.blend` |
+| Tipografías, logo y audio de la voz | 10–11 dic |
+| PC Windows: driver NVIDIA, Visual Studio 2022 (C++), UE 5.8 | 11 dic |
+| Proveedor del LED: resolución de entrada y puerto (HDMI/DP) | 12 dic |
 
 ## Después del evento
-Ruta completa: Interfaces avanzadas, C++, Enhanced Input, animación de personajes, IA, PCG, multiplayer, optimización, Sequencer y Movie Render Queue.
-
----
-
-## Lo que bloquea (depende del equipo)
-| Pendiente | Necesario para |
-|---|---|
-| Qué objeto es cada una de las 9 opciones | 4 de diciembre |
-| Protocolo de mensajes + duración de la animación | 5 de diciembre |
-| Modelos 3D de la sala y la decoración | 6 de diciembre |
-| Tipografías, logo y audio de la voz | 8 de diciembre |
-| PC Windows / hardware del LED | 10 de diciembre |
+Ruta completa: C++ a fondo, Enhanced Input, animación de personajes, IA, PCG, multiplayer, optimización, Sequencer y Movie Render Queue.

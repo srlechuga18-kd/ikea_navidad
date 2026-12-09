@@ -11,7 +11,8 @@ Que hace:
      y la cuelga del actor ANCLA_SALA (lo crea si no existe, en la carpeta "Pipeline").
      ANCLA_SALA = donde queda el origen de arte respecto a nuestro LED (X=0). Muevelo/giralo en el
      editor para acomodar el encuadre: la sala lo sigue en vivo, y se conserva en cada reimportacion.
-  4. Esconde el blockout (BLK_), que ya no hace falta para ver la sala.
+  4. Apaga las luces de Blender (la iluminacion final es el rig ILU_ de la carpeta Iluminacion).
+  5. Esconde el blockout (BLK_), que ya no hace falta para ver la sala.
 Todo en una transaccion: Cmd+Z lo deshace.
 """
 import unreal, os, glob, math
@@ -151,8 +152,15 @@ with unreal.ScopedEditorTransaction("Importar sala " + nombre):
         a.set_folder_path(carpeta_outliner)
 
     ocultar_marcadores()
-    luces = [a for a in nuevos if isinstance(a, unreal.Light)]
-    unreal.log("[IKEA] Luces importadas: {}".format(len(luces)))
+    # Apagar las luces de Blender: la iluminacion final es nuestro rig ILU_ (carpeta Iluminacion),
+    # que vive fuera de la sala y sobrevive a los reimports. Las de Blender quedan como referencia:
+    # para consultarlas, selecciona una y marca "Visible".
+    apagadas = []
+    for a in nuevos:
+        for c in a.get_components_by_class(unreal.LightComponent):
+            c.set_visibility(False)
+            apagadas.append(a.get_actor_label())
+    unreal.log("[IKEA] Luces de Blender apagadas ({}): {}".format(len(apagadas), apagadas))
 
     # Nanite en todas las mallas importadas: aguanta millones de poligonos (pino, plantas)
     # y reduce la memoria de ray tracing (usa una version simplificada para RT).
@@ -167,7 +175,7 @@ with unreal.ScopedEditorTransaction("Importar sala " + nombre):
                 activadas += 1
     unreal.log("[IKEA] Nanite activado en {} mallas.".format(activadas))
 
-    # 4. Esconder el blockout
+    # 5. Esconder el blockout
     for a in actors.get_all_level_actors():
         if a.get_actor_label().startswith("BLK_") or a.get_actor_label() == "REF_LED":
             a.set_actor_hidden_in_game(True)
