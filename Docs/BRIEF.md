@@ -17,26 +17,33 @@ Activación física para IKEA. Hay dos pantallas:
 
 | | |
 |---|---|
-| Proporción del LED | **4:3**, físico **4 × 3 m**, activo desde el piso |
-| Resolución de trabajo | **1920×1440** (la de las referencias). La resolución final del LED está pendiente |
+| LED (cambio 8 dic) | **3.00 × 2.50 m** activo (proporción **6:5**), desde el piso, pitch **1.8 mm** (≈1667×1389 px nativos, por confirmar con proveedor). Marco físico de 8 cm a los lados y arriba |
+| Resolución de trabajo | **6:5** (ej. 1920×1600; ventana de prueba 960×800). La resolución final la define el procesador del LED |
 | PC del LED | **Alienware Aurora R13**: Intel Core i7-12700KF, 32 GB DDR5, SSD 1 TB, **RTX 5070 12 GB GDDR7** (Windows). Pendiente: salida al procesador del LED (puerto y resolución) |
 | Comunicación | **WebSocket** con la Mac del touch (servidor) ↔ Unreal (cliente). Ver §5 |
 
-## 2.1 Geometría física (anteproyecto del boceto de encuadre)
+## 2.1 Geometría física (montaje del 8 dic: `Docs/Referencias/Montaje_LED_3x2.5_2026-12-08.pdf`)
+
+Origen del plano de montaje: centro del LED a nivel de piso.
 
 | | |
 |---|---|
-| Cámara real | **Sony A7 III** (full frame 36×24), lente **50 mm**, foto **3:2**, nivelada |
-| Altura de la cámara | **0.90 m** |
-| Cámara → pantalla | **5.25 m** |
-| Familia / sillón | Sillón de **2.4 m**; plano de la familia a **4.40 m** de la cámara, a **0.85 m** de la pantalla |
-| Zona del LED que sale en la foto | **3.78 × 2.52 m** centrada en la cámara: horizontalmente ±1.89 m (≈11 cm de margen por lado); verticalmente de **-0.36 m a 2.16 m** (abajo sale piso/tapete real) |
+| Cámara real | **Sony A7 III** (full frame 36×24), lente **50 mm**, nivelada (0°) |
+| Cámara → LED | **4.00 m** |
+| Altura del centro del lente | **1.25 m** (= centro del LED → **ya no hay lens shift**, shift 0) |
+| Sillón | **2.10 × 0.95 m** (provisional). Respaldo a **0.70 m** del LED; rostros a **1.00 m** del LED (3.00 m de la cámara) |
+| Foto impresa | **4:3** dentro de papel **6×4"** (1600×1200 px + márgenes laterales) |
+| Zona del LED en la foto 4:3 | **2.54 × 1.90 m**: horizontal ±1.27 m; vertical de **0.30 m a 2.20 m**. Quedan ~0.30 m fuera arriba y abajo, ~0.23 m a cada lado |
+| Luces de participantes | Dos LED suaves en X ±1.65 m, a 2.35 m del LED, centro a 2.05 m de altura, 20° hacia abajo |
 
 **Consecuencias para Unreal:**
-- La cámara virtual tiene que estar donde está la real (0.90 m de altura, 5.25 m del LED), y su encuadre tiene que coincidir exactamente con el rectángulo del LED (4 × 3 m, desde el piso). Eso es una **proyección off-axis** (lens shift): la cámara está a 0.90 m pero el centro del LED está a 1.50 m. La CineCamera de Unreal no trae lens shift nativo → se resuelve con una clase C++ pequeña (recomendado) o con SceneCapture + recorte.
-- **Los 84 cm de arriba del LED nunca salen en la foto** (solo los ve el público en vivo).
-- **El sillón y las personas tapan la franja baja y central del LED**: respaldo ≈ 0.84 m y cabezas ≈ 1.3 m proyectados sobre el LED. Lo que más se ve en la foto: la franja de ~1.3 a 2.16 m y los costados.
-- La composición de la referencia (pensada como imagen 4:3 completa) se tiene que **reacomodar**: los cuadros quedarían cortados por arriba y la credenza quedaría detrás de las personas.
+- `BP_CamaraLED` en **(−400, 0, 125)**; componente con **AnchoLED 300, AltoLED 250**. El componente off-axis se queda (si el LED se sube en peana o cambia la altura de cámara, el shift se calcula solo).
+- **La foto ya no incluye el piso del LED** (empieza a 0.30 m). El horizonte de la sala virtual queda a 1.25 m en el LED.
+- **Las personas tapan casi todo el ancho de la foto en la franja baja/media:** respaldo ≈ 0.77 m y cabezas ≈ 1.25–1.35 m sobre el LED; grupo de hasta 1.80 m de ancho ≈ ±1.2 m sobre el LED. **Lo que más se ve: la franja de ~1.4 a 2.2 m del LED, a todo lo ancho.**
+- En la pared del fondo (2.25 m detrás del LED): la foto cubre **±2.0 m** a lo ancho y hasta **~2.7 m** de alto; por encima de las cabezas desde **~1.5 m**. El LED completo (vista en vivo) llega a **±2.35 m** y **3.2 m** de alto en esa pared.
+- La composición de arte (v2) se hizo para el montaje anterior (LED 4×3, cámara a 5.25 m y 0.90 m). **El encuadre es responsabilidad del lado de Unreal**: la sala de arte se coloca respecto al LED con el actor `ANCLA_SALA` (ver `Docs/PIPELINE.md`).
+- Riesgo de **moiré** (pitch 1.8 mm a 4 m): evitar patrones finos y de alto contraste en las texturas virtuales; fotógrafo: enfoque en rostros.
+- **Exposición fija en Unreal** (sin auto-exposure): el brillo del LED se calibra con la Sony en sitio, sin "lavar" el fondo con las luces de participantes.
 
 ## 3. Flujo de la pantalla LED (máquina de estados)
 
@@ -74,7 +81,7 @@ Activación física para IKEA. Hay dos pantallas:
 - Herramientas: `tools/unreal/monitor.html` (simula Unreal u observa) y la app macOS del touch (puede correr en la misma Mac: `ws://127.0.0.1:8787`).
 - Configuración (URL/token) debe poder cambiarse sin recompilar en el build del LED.
 
-**Otras decisiones del kit:** conteo de **10 s** iniciado por staff; foto impresa **8×6" (4:3)** recortada al centro de la toma 3:2 → los costados de la foto se pierden (en la pared del fondo quedan ~±2.4 m visibles en vez de ±2.7 m). Fechas: **10 dic revisión interna**, **15 build final**, **16 ensayo**, **17 instalación**.
+**Otras decisiones del kit:** conteo de **10 s** iniciado por staff; foto impresa **4:3 dentro de papel 6×4"** (ver §2.1). Fechas: **10 dic revisión interna**, **15 build final**, **16 ensayo**, **17 instalación**.
 
 ## 6. Dirección visual
 
@@ -91,17 +98,18 @@ Referencias en `Docs/Referencias/`:
 - Iluminación cálida de interior. Luz de ventana desde la izquierda.
 - Cambios de genérica a decorada: arte de los cuadros, luces y esferas del pino, moños, estrellas, guirnaldas con luces en la repisa y la credenza, botas navideñas, estrella de papel, casitas, velas, arbolitos de madera, domo de vidrio, ramas con berries y regalos bajo el pino.
 
-**Notas de la v2:** la sala virtual queda con la pared del fondo a ~2.25 m detrás del LED. En el render, el sillón casi toca el LED (patas traseras a ~0 m), mientras que el boceto de montaje dice 0.85 m: confirmar la posición real. El tapete cruza el plano del LED: el tapete físico y el virtual tienen que coincidir en color, textura y ancho (~3.1 m).
+**Notas de la v2 (montaje anterior, por recomponer):** la sala virtual queda con la pared del fondo a ~2.25 m detrás del LED. El sillón nuevo va con el respaldo a 0.70 m del LED. El tapete cruza el plano del LED: el tapete físico y el virtual tienen que coincidir en color, textura y ancho (~3.1 m).
 
 ## 7. Pendientes, por prioridad
 
-1. 🔴 Qué cambia en la sala por cada opción: objetos que aparecen vs. colores/variables (ver §4)
-2. 🔴 PC del LED conseguida (Aurora R13 + RTX 5070): instalar Windows al día, driver NVIDIA reciente, Visual Studio 2022 (C++) y UE 5.8; prueba larga de estabilidad; confirmar resolución de entrada del procesador LED
-3. 🔴 Modelos 3D de la sala y de los objetos decorativos: ¿quién los hace o de dónde salen?
-4. 🟡 Relación de las 9 opciones con los objetos
-5. 🟡 Audio de la voz de la cuenta regresiva
-6. 🟡 Tipografías de la UI (sans bold + script "Navidad") y logo en alta resolución
-7. 🟢 Resolución final del LED
+1. 🔴 Encuadre de la sala respecto al LED (lado Unreal, con `ANCLA_SALA`) y acomodo de la decoración en la franja visible; arte mantiene el mismo origen entre versiones
+2. 🔴 Qué cambia en la sala por cada opción: objetos que aparecen vs. colores/variables (ver §4)
+3. 🔴 PC del LED conseguida (Aurora R13 + RTX 5070): instalar Windows al día, driver NVIDIA reciente, Visual Studio 2022 (C++) y UE 5.8; prueba larga de estabilidad; confirmar resolución de entrada del procesador LED
+4. 🔴 Modelos 3D de la sala y de los objetos decorativos: ¿quién los hace o de dónde salen?
+5. 🟡 Relación de las 9 opciones con los objetos
+6. 🟡 Audio de la voz de la cuenta regresiva
+7. 🟡 Tipografías de la UI (sans bold + script "Navidad") y logo en alta resolución
+8. 🟢 Resolución final del LED
 
 ## 8. Calendario
 

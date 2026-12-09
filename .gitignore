@@ -28,3 +28,6 @@ Thumbs.db
 Content/Developers/
 CLAUDE.md
 Docs/
+
+# Exportaciones de Blender (USD + texturas): se regeneran con Scripts/blender/exportar_usd.py
+Importar/
