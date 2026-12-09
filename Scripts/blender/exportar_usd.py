@@ -63,15 +63,38 @@ for nombre, offset in (("MARKER_ORIGEN", (0, 0, 0)), ("MARKER_PROFUNDIDAD", (0, 
 bpy.context.view_layer.update()
 
 # --- Texturas WEBP -> PNG (Unreal no importa .webp) ---
-convertidas = []
-for img in bpy.data.images:
-    es_webp = img.file_format == 'WEBP' or img.name.lower().endswith('.webp') or img.filepath.lower().endswith('.webp')
-    if es_webp:
+# Cambiar solo file_format no basta: el exportador USD copia el archivo original (.webp).
+# Por eso guardamos un PNG real en Importar/textures_png y reemplazamos la imagen en todos sus usos.
+carpeta_png = os.path.join(os.path.dirname(os.path.abspath(salida)), "textures_png")
+os.makedirs(carpeta_png, exist_ok=True)
+convertidas, fallidas = [], []
+for img in list(bpy.data.images):
+    ruta = (img.filepath or "").lower()
+    es_webp = img.file_format == 'WEBP' or img.name.lower().endswith('.webp') or ruta.endswith('.webp')
+    if not es_webp:
+        continue
+    # Ojo: "Basecolor_0.001" NO tiene extension; el ".001" es el sufijo de Blender para nombres repetidos.
+    # Solo quitamos extensiones reales y cambiamos los puntos por "_" para que cada imagen tenga su propio PNG.
+    base = img.name
+    for ext in (".webp", ".png", ".jpg", ".jpeg"):
+        if base.lower().endswith(ext):
+            base = base[:-len(ext)]
+    base = base.replace(".", "_").replace("/", "_").replace("\\", "_")
+    png = os.path.join(carpeta_png, base + ".png")
+    try:
         img.file_format = 'PNG'
-        if img.name.lower().endswith('.webp'):
-            img.name = img.name[:-5] + '.png'
-        convertidas.append(img.name)
+        img.save(filepath=png)
+        nueva = bpy.data.images.load(png, check_existing=False)
+        nueva.colorspace_settings.name = img.colorspace_settings.name  # Non-Color para metal/rugosidad/normales
+        nueva.alpha_mode = img.alpha_mode
+        img.user_remap(nueva)
+        nueva.name = base + ".png"
+        convertidas.append(nueva.name)
+    except Exception as e:
+        fallidas.append("{} ({})".format(img.name, e))
 print("[IKEA] Texturas WEBP convertidas a PNG:", len(convertidas), convertidas[:6])
+if fallidas:
+    print("[IKEA] ERROR convirtiendo WEBP:", fallidas)
 
 # --- Exportar (solo pasamos opciones que existan en esta version de Blender) ---
 props = {p.identifier for p in bpy.ops.wm.usd_export.get_rna_type().properties}
