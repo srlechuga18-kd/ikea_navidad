@@ -55,7 +55,8 @@ DESTINO_AUTO = "/Game/IKEA/Materials/Auto"
 
 
 def limpiar(txt):
-    return "".join(c if c.isalnum() else "_" for c in txt).strip("_")
+    # Solo ASCII: Unreal maneja mal nombres de asset con acentos o letras como "ł"
+    return "".join(c if (c.isascii() and c.isalnum()) else "_" for c in txt).strip("_")
 
 
 def normalizar(txt):
@@ -144,7 +145,6 @@ MATERIALES_FIJOS = {
     "Glass_mat": "/Game/IKEA/Materials/M_IKEA_Vidrio",                      # puertas del HEMNES
     "Glass04_001_mat": "/Game/IKEA/Materials/M_IKEA_VidrioColor",           # florero de vidrio ambar (Decorative_set_01_007)
     "Material__207_mat": "/Game/IKEA/Materials/M_IKEA_Vidrio",               # Glass.001
-    "needles_mat": "/Game/IKEA/Materials/M_IKEA_Pino",                      # agujas del pino (Color Ramp en Blender)
 }
 
 

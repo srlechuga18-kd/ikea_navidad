@@ -68,7 +68,7 @@ def describir(nodo, nivel, lineas, vistos):
 
 def clasificar(mat):
     """SIMPLE = el exportador USD lo entiende; COMPLEJO = se va a perder algo."""
-    if not mat.use_nodes:
+    if not getattr(mat, "use_nodes", True):
         return "SIMPLE", "sin nodos (color plano)"
     salida_n = next((n for n in mat.node_tree.nodes if n.type == "OUTPUT_MATERIAL" and n.is_active_output), None)
     if salida_n is None or not salida_n.inputs["Surface"].is_linked:
@@ -116,7 +116,7 @@ for mat, motivo in complejos:
     L.append("")
     L.append("## {}  ->  {}".format(mat.name, motivo))
     L.append("   objetos ({}): {}".format(len(objs), ", ".join(objs[:6]) + (" ..." if len(objs) > 6 else "")))
-    if mat.use_nodes:
+    if getattr(mat, "use_nodes", True):
         salida_n = next((n for n in mat.node_tree.nodes if n.type == "OUTPUT_MATERIAL" and n.is_active_output), None)
         if salida_n and salida_n.inputs["Surface"].is_linked:
             describir(salida_n.inputs["Surface"].links[0].from_node, 1, L, set())

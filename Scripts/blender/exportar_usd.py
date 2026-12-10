@@ -40,6 +40,26 @@ for lc in recorrer(bpy.context.view_layer.layer_collection):
         excluidas.append(lc.name)
 print("[IKEA] Colecciones excluidas:", excluidas)
 
+# --- Decoracion: NO va en la sala (llega por su propio camino, con su animacion) ---
+# Ocultamos todos sus objetos (aunque la coleccion tambien cuelgue de otro lado, p. ej. light linking).
+# GEO = piezas fuente de arte (agujas, luces, bayas) que viven en el origen: tampoco van.
+COLECCIONES_DECORACION = {"Decoracion_A", "Decoracion_Compartida", "GEO"}
+# Ocultarlos no basta: el exportador USD de Blender 5 los escribe como prims "invisibles" y Unreal
+# los importa igual. Los BORRAMOS de la escena en memoria (el .blend no se guarda).
+a_borrar = set()
+for col in bpy.data.collections:
+    if col.name in COLECCIONES_DECORACION:
+        a_borrar.update(col.all_objects)
+ocultos = len(a_borrar)
+for obj in list(a_borrar):
+    bpy.data.objects.remove(obj, do_unlink=True)
+print("[IKEA] Objetos de decoracion fuera de la sala:", ocultos)
+
+# --- Frame final: los muebles vienen animados ("se arman"); en el ultimo frame todo esta en su lugar ---
+escena = bpy.context.scene
+escena.frame_set(escena.frame_end)
+print("[IKEA] Exportando la sala en el frame", escena.frame_current, "de", escena.frame_start, "-", escena.frame_end)
+
 # --- Ancla: el ORIGEN de la escena de arte ---
 # El encuadre (donde queda la sala respecto al LED) se decide en Unreal con el actor ANCLA_SALA.
 # Aqui solo marcamos el origen de Blender para que Unreal sepa orientar y escalar la sala.
@@ -172,7 +192,7 @@ for obj in bpy.context.view_layer.objects:
                 usados.setdefault(slot.material.name, []).append(obj.name)
 for nombre_mat, objs in sorted(usados.items()):
     mat = bpy.data.materials[nombre_mat]
-    if not mat.use_nodes:
+    if not getattr(mat, "use_nodes", True):  # Blender 5: siempre usa nodos
         continue
     bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
     if bsdf is None:
@@ -248,7 +268,7 @@ for nombre_mat, objs in sorted(usados.items()):
     if nombre_mat in productos:
         continue
     mat = bpy.data.materials[nombre_mat]
-    if not mat.use_nodes:
+    if not getattr(mat, "use_nodes", True):  # Blender 5: siempre usa nodos
         continue
     bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
     if bsdf is None:
