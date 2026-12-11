@@ -25,4 +25,22 @@ public:
 	/** True en los estados donde la sala debe verse decorada. */
 	UFUNCTION(BlueprintPure, Category = "IKEA|LED")
 	static bool EstadoMuestraDecoracion(EEstadoLED Estado);
+
+	// ---------- Decoracion importada de Blender (leccion 9b) ----------
+
+	/** Busca un componente por nombre dentro de los actores que tengan la etiqueta indicada. */
+	UFUNCTION(BlueprintCallable, Category = "IKEA|Decoracion", meta = (WorldContext = "WorldContextObject"))
+	static USceneComponent* BuscarComponenteDeco(const UObject* WorldContextObject, FName Etiqueta, FName Componente);
+
+	/** Muestra u oculta un elemento de la decoracion (su componente raiz y todo lo que cuelga de el, luces incluidas). */
+	UFUNCTION(BlueprintCallable, Category = "IKEA|Decoracion", meta = (WorldContext = "WorldContextObject"))
+	static void MostrarElementoDeco(const UObject* WorldContextObject, FName Etiqueta, FName Raiz, bool bVisible);
+
+	/** Pone cada componente en la pose de la animacion de arte en el segundo Tiempo (interpola entre frames). */
+	UFUNCTION(BlueprintCallable, Category = "IKEA|Decoracion", meta = (WorldContext = "WorldContextObject"))
+	static void AplicarPistas(const UObject* WorldContextObject, FName Etiqueta, const TArray<FPistaAnimacion>& Pistas, float Tiempo, float FPS = 24.f);
+
+	/** "Pop" para elementos sin animacion de arte: escala desde 0 (Escalar/Desvanecer) o cae 50 cm (Caer). */
+	UFUNCTION(BlueprintCallable, Category = "IKEA|Decoracion", meta = (WorldContext = "WorldContextObject"))
+	static void AplicarPop(const UObject* WorldContextObject, FName Etiqueta, FName Raiz, const FTransform& FinalRaiz, float Alpha, EAnimacionAparicion Tipo);
 };

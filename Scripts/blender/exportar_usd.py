@@ -25,6 +25,9 @@ if not argv:
     raise SystemExit("Falta la ruta de salida: ... -- /ruta/sala_vXXXX.usd")
 salida = os.path.abspath(argv[0])
 os.makedirs(os.path.dirname(salida), exist_ok=True)
+# Modo decoracion:  ... -- /ruta/Importar/Deco/deco_o1.usd --deco 1   (1 = numero de opcion de este archivo)
+OPCION_DECO = int(argv[argv.index("--deco") + 1]) if "--deco" in argv else None
+MODO_DECO = OPCION_DECO is not None
 
 
 def recorrer(lc):
@@ -44,21 +47,170 @@ print("[IKEA] Colecciones excluidas:", excluidas)
 # Ocultamos todos sus objetos (aunque la coleccion tambien cuelgue de otro lado, p. ej. light linking).
 # GEO = piezas fuente de arte (agujas, luces, bayas) que viven en el origen: tampoco van.
 COLECCIONES_DECORACION = {"Decoracion_A", "Decoracion_Compartida", "GEO"}
-# Ocultarlos no basta: el exportador USD de Blender 5 los escribe como prims "invisibles" y Unreal
-# los importa igual. Los BORRAMOS de la escena en memoria (el .blend no se guarda).
-a_borrar = set()
-for col in bpy.data.collections:
-    if col.name in COLECCIONES_DECORACION:
-        a_borrar.update(col.all_objects)
-ocultos = len(a_borrar)
-for obj in list(a_borrar):
-    bpy.data.objects.remove(obj, do_unlink=True)
-print("[IKEA] Objetos de decoracion fuera de la sala:", ocultos)
-
-# --- Frame final: los muebles vienen animados ("se arman"); en el ultimo frame todo esta en su lugar ---
+NO_ES_DECORACION = {"GEO"}  # piezas fuente de arte (agujas, luces, bayas) en el origen: no van a ningun lado
 escena = bpy.context.scene
-escena.frame_set(escena.frame_end)
-print("[IKEA] Exportando la sala en el frame", escena.frame_current, "de", escena.frame_start, "-", escena.frame_end)
+
+objs_deco = set()
+for col in bpy.data.collections:
+    if col.name in COLECCIONES_DECORACION and col.name not in NO_ES_DECORACION:
+        objs_deco.update(col.all_objects)
+objs_geo = set()
+for col in bpy.data.collections:
+    if col.name in NO_ES_DECORACION:
+        objs_geo.update(col.all_objects)
+
+if not MODO_DECO:
+    # SALA: fuera la decoracion. Ocultarla no basta (Blender 5 la escribe como prims "invisibles" y
+    # Unreal la importa igual): la BORRAMOS de la escena en memoria (el .blend no se guarda).
+    a_borrar = objs_deco | objs_geo
+    for obj in list(a_borrar):
+        bpy.data.objects.remove(obj, do_unlink=True)
+    print("[IKEA] Objetos de decoracion fuera de la sala:", len(a_borrar))
+    # Frame final: los muebles vienen animados ("se arman"); en el ultimo frame todo esta en su lugar
+    escena.frame_set(escena.frame_end)
+    # Piezas que Unreal debe recibir SEPARADAS (Unreal fusiona cada objeto con sus hijos en una sola malla):
+    # las desemparentamos conservando su posicion. Asi a la tela/socket de la lampara les damos sombra/luz distinta.
+    SEPARAR = ["Fabric", "Metal", "Glass.001"]
+    separadas = []
+    for nombre_obj in SEPARAR:
+        o = bpy.data.objects.get(nombre_obj)
+        if o is not None and o.parent is not None:
+            mw = o.matrix_world.copy()
+            o.parent = None
+            o.matrix_world = mw
+            separadas.append(nombre_obj)
+    print("[IKEA] Piezas separadas para Unreal:", separadas)
+    print("[IKEA] Exportando la sala en el frame", escena.frame_current, "de", escena.frame_start, "-", escena.frame_end)
+else:
+    from mathutils import Matrix
+    import json as _json
+    escena.frame_set(escena.frame_end)
+    # Zona del pino (en el frame final, antes de borrar la sala)
+    arbol = bpy.data.objects.get("Arbol_Navidad")
+    if arbol:
+        esq = [arbol.matrix_world @ Vector(c) for c in arbol.bound_box]
+        pino_c = Vector(((min(v.x for v in esq) + max(v.x for v in esq)) / 2, (min(v.y for v in esq) + max(v.y for v in esq)) / 2))
+        pino_r = max(max(v.x for v in esq) - min(v.x for v in esq), max(v.y for v in esq) - min(v.y for v in esq)) / 2 + 0.15
+    else:
+        pino_c, pino_r = None, 0
+    # Unidad = objeto de decoracion mas alto cuyo padre NO es decoracion (+ todo lo que cuelga de el)
+    def raiz(o):
+        while o.parent is not None and o.parent in objs_deco:
+            o = o.parent
+        return o
+    raices = sorted({raiz(o) for o in objs_deco}, key=lambda o: o.name)
+    def descendientes(o):
+        out = [o]
+        for h in o.children:
+            if h in objs_deco:
+                out += descendientes(h)
+        return out
+    # Conservar decoracion + sus ancestros (para que las posiciones no cambien); borrar el resto
+    conservar = set(objs_deco)
+    for o in objs_deco:
+        p = o.parent
+        while p is not None:
+            conservar.add(p)
+            p = p.parent
+    borrados = [o for o in bpy.data.objects if o not in conservar]
+    for o in borrados:
+        bpy.data.objects.remove(o, do_unlink=True)
+    # Los ancestros que no son decoracion (p. ej. el Empty del pino) no deben dibujar nada
+    print("[IKEA] Decoracion: {} objetos, {} unidades; borrados {} objetos de la sala".format(len(objs_deco), len(raices), len(borrados)))
+
+    # Zona -> pregunta. P3 = pino, P1 = pared/techo (alto), P2 = centro (repisa, muebles)
+    FORZAR_PREGUNTA = {"Farol": 2, "Gnomo_Rojo_LINK": 2}   # por nombre de la coleccion del elemento
+    ALTURA_PARED = 2.0                 # metros (Blender), centro del elemento
+    VISIBLES = ("MESH", "CURVE", "FONT", "SURFACE", "META", "LIGHT")
+    def coleccion_de(o):
+        return o.users_collection[0].name if o.users_collection else ""
+    def centro_mundo(objs):
+        pts = []
+        for o in objs:
+            if o.type in ("MESH", "CURVE", "FONT", "SURFACE", "META"):
+                pts += [o.matrix_world @ Vector(c) for c in o.bound_box]
+        if not pts:
+            pts = [o.matrix_world.translation for o in objs]
+        return Vector((sum(p.x for p in pts) / len(pts), sum(p.y for p in pts) / len(pts), sum(p.z for p in pts) / len(pts)))
+    CERO = Matrix.Diagonal((0.0, 0.0, 0.0, 1.0))
+    def relativa(o):
+        """Transform respecto a su padre (sin el movimiento del padre). Asi el vuelo del pino
+        (que en nuestra sala ya esta fijo) no se cuela en sus adornos.
+        Si el padre esta en escala 0 (aun no aparece) la inversa no existe: lo tratamos como invisible."""
+        if o.parent is None:
+            return o.matrix_world.copy()
+        if abs(o.parent.matrix_world.to_3x3().determinant()) < 1e-9:
+            return CERO.copy()
+        return o.parent.matrix_world.inverted() @ o.matrix_world
+    def tiene_accion(o):
+        return bool(o.animation_data and o.animation_data.action)
+    # Cada objeto de decoracion se muestrea respecto a su padre; luego nos quedamos con los que se mueven
+    S = Matrix.Diagonal((1.0, -1.0, 1.0, 1.0))  # Unreal invierte Y respecto a Blender/USD
+    # Solo se mueven los objetos con animacion PROPIA (keyframes). Los adornos que solo cuelgan del pino
+    # no tienen: en la sala el pino ya esta, asi que usan el "pop" de Unreal.
+    con_accion = [o for o in objs_deco if tiene_accion(o)]
+    finales = {o: relativa(o) for o in con_accion}
+    muestras = {o: [] for o in con_accion}
+    for f in range(escena.frame_start, escena.frame_end + 1):
+        escena.frame_set(f)
+        for o in con_accion:
+            rel = relativa(o)
+            muestras[o].append(CERO.copy() if rel == CERO else finales[o].inverted_safe() @ rel)
+    escena.frame_set(escena.frame_end)
+    fps = escena.render.fps / escena.render.fps_base
+    identidad = Matrix.Identity(4)
+    def frames_con_cambio(o):
+        return [i for i, m in enumerate(muestras[o])
+                if any(abs(m[a][b] - identidad[a][b]) > 1e-4 for a in range(4) for b in range(4))]
+    elementos, omitidos = [], []
+    for r in raices:
+        objs = descendientes(r)
+        if not any(o.type in VISIBLES for o in objs):
+            omitidos.append(r.name)
+            continue
+        col = coleccion_de(r)
+        c = centro_mundo(objs)
+        if col in FORZAR_PREGUNTA:
+            pregunta = FORZAR_PREGUNTA[col]
+        elif pino_c is not None and (Vector((c.x, c.y)) - pino_c).length < pino_r:
+            pregunta = 3
+        elif c.z > ALTURA_PARED:
+            pregunta = 1
+        else:
+            pregunta = 2
+        # Objetos del elemento que se mueven (la raiz y tambien hijos con animacion propia, p. ej. estrellas)
+        moviles = {o: frames_con_cambio(o) for o in objs if o in muestras}
+        moviles = {o: fr for o, fr in moviles.items() if fr}
+        animados = []
+        if moviles:
+            ini = min(fr[0] for fr in moviles.values())
+            fin = min(max(fr[-1] for fr in moviles.values()) + 1, escena.frame_end - escena.frame_start)
+            for o in sorted(moviles, key=lambda x: x.name):
+                cuadros = []
+                for m in muestras[o][ini:fin + 1]:
+                    t, q, e = (S @ m @ S).decompose()
+                    cuadros.append([round(t.x * 100, 4), round(t.y * 100, 4), round(t.z * 100, 4),
+                                    round(q.x, 6), round(q.y, 6), round(q.z, 6), round(q.w, 6),
+                                    round(e.x, 5), round(e.y, 5), round(e.z, 5)])
+                animados.append(dict(objeto=o.name, cuadros=cuadros))
+            retraso, duracion = ini / fps, (fin - ini) / fps
+        else:
+            retraso, duracion = 0.0, 0.0
+        luces = [o.name for o in objs if o.type == "LIGHT"]
+        elementos.append(dict(nombre=r.name, coleccion=col, pregunta=pregunta, opcion=OPCION_DECO,
+                              objetos=[o.name for o in objs], centro=[round(c.x, 3), round(c.y, 3), round(c.z, 3)],
+                              retraso=round(retraso, 4), duracion=round(duracion, 4), fps=fps,
+                              animados=animados, luces=luces))
+    if omitidos:
+        print("[IKEA] Elementos sin geometria (omitidos):", omitidos)
+    ruta_deco = os.path.splitext(salida)[0] + "_decoracion.json"
+    with open(ruta_deco, "w", encoding="utf-8") as fjs:
+        _json.dump(dict(opcion=OPCION_DECO, fps=fps, elementos=elementos), fjs, indent=1, ensure_ascii=False)
+    print("[IKEA] Decoracion -> " + ruta_deco)
+    for e in sorted(elementos, key=lambda e: (e["pregunta"], e["coleccion"], e["nombre"])):
+        print("[IKEA]   P{} O{}  {:24s} col={:24s} anim={:>5.2f}s desde {:>5.2f}s  objetos={:<3d} animados={}{}".format(
+            e["pregunta"], e["opcion"], e["nombre"][:24], e["coleccion"][:24], e["duracion"], e["retraso"], len(e["objetos"]),
+            len(e["animados"]), "  luces={}".format(e["luces"]) if e["luces"] else ""))
 
 # --- Ancla: el ORIGEN de la escena de arte ---
 # El encuadre (donde queda la sala respecto al LED) se decide en Unreal con el actor ANCLA_SALA.
@@ -143,10 +295,41 @@ print("[IKEA] Materiales renombrados con sufijo _mat:", len(usados_nombres))
 import json
 
 
+def exr_a_png(img, ruta_exr):
+    """Unreal importa los .exr como textura HDR y las normales/rugosidad salen mal (el piso quedaba con la
+    normal inclinada). Copiamos los pixeles tal cual (datos, sin gestion de color) a un PNG."""
+    import numpy as np
+    png = os.path.splitext(ruta_exr)[0] + ".png"
+    if os.path.dirname(png) != carpeta_png:
+        png = os.path.join(carpeta_png, os.path.basename(png))
+    w, h = img.size
+    px = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(px)
+    nueva = bpy.data.images.new("ikea_tmp_png", w, h, alpha=True, float_buffer=False, is_data=True)
+    nueva.pixels.foreach_set(np.clip(px, 0.0, 1.0))
+    nueva.filepath_raw = png
+    nueva.file_format = 'PNG'
+    nueva.save()
+    bpy.data.images.remove(nueva)
+    print("[IKEA] EXR -> PNG:", os.path.basename(png))
+    return png
+
+
 def archivo_de(img):
     """Ruta en disco de la imagen; si esta empacada o no existe, guarda un PNG en textures_png."""
     if img is None:
         return None
+    ruta = _archivo_de(img)
+    es_dato = img.colorspace_settings.is_data or img.colorspace_settings.name in ("Non-Color", "Raw", "Linear")
+    if ruta and ruta.lower().endswith(".exr") and es_dato:   # solo mapas de datos (normal, rugosidad)
+        try:
+            return exr_a_png(img, ruta)
+        except Exception as e:
+            print("[IKEA] ERROR convirtiendo EXR", img.name, e)
+    return ruta
+
+
+def _archivo_de(img):
     ruta = bpy.path.abspath(img.filepath) if img.filepath else ""
     if ruta and os.path.isfile(ruta) and not img.packed_file:
         return ruta
@@ -192,7 +375,7 @@ for obj in bpy.context.view_layer.objects:
                 usados.setdefault(slot.material.name, []).append(obj.name)
 for nombre_mat, objs in sorted(usados.items()):
     mat = bpy.data.materials[nombre_mat]
-    if not getattr(mat, "use_nodes", True):  # Blender 5: siempre usa nodos
+    if not getattr(mat, "use_nodes", True) if bpy.app.version < (5, 0, 0) else False:  # Blender 5: siempre usa nodos
         continue
     bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
     if bsdf is None:
@@ -259,8 +442,54 @@ def seguir_color(socket, receta, notas):
         f = fac.default_value
         receta["tinte"] = [1 - f + f * x for x in list(fijo[0].default_value)[:3]]
         return seguir_color(ligado[0], receta, notas)
+    if nodo.type == "MIX" and getattr(nodo, "data_type", "") == "RGBA" and nodo.blend_type == "MIX":
+        # Mix normal con factor fijo en 0 o 1 = "usa A" o "usa B" (arte lo usa como interruptor).
+        ent = [i for i in nodo.inputs if i.enabled]
+        fac = next((i for i in ent if i.name in ("Factor", "Fac")), None)
+        colores = [i for i in ent if i.type == "RGBA"]
+        if fac is not None and not fac.is_linked and len(colores) == 2:
+            elegido = colores[1] if fac.default_value >= 0.5 else colores[0]
+            if 0.05 < fac.default_value < 0.95:
+                notas.append("mix {:.2f} aproximado al lado mas fuerte".format(fac.default_value))
+            return seguir_color(elegido, receta, notas)
+    if nodo.type == "CURVE_RGB":
+        # RGB Curves -> lo aproximamos como un tinte por canal (ganancia que mejor ajusta la curva).
+        # Asi la madera de la lampara y similares salen con el tono que les dio arte.
+        m = nodo.mapping
+        try:
+            m.initialize()
+        except Exception:
+            pass
+        xs = [0.1, 0.25, 0.4, 0.55, 0.7, 0.85]
+        g = []
+        for c in range(3):
+            ys = [m.evaluate(m.curves[c], m.evaluate(m.curves[3], x)) for x in xs]
+            g.append(sum(x * y for x, y in zip(xs, ys)) / sum(x * x for x in xs))
+        f = nodo.inputs["Fac"].default_value if not nodo.inputs["Fac"].is_linked else 1.0
+        receta["tinte"] = [t * (1 - f + f * gi) for t, gi in zip(receta["tinte"], g)]
+        notas.append("RGB Curves aproximado como tinte ({:.2f}, {:.2f}, {:.2f})".format(*g))
+        return seguir_color(nodo.inputs["Color"], receta, notas)
     notas.append("nodo no soportado en color: " + nodo.bl_idname)
     return False
+
+
+def mapeo_de(texs):
+    """(escala, rotacion_z en radianes) del primer nodo Mapping que alimente alguna de estas texturas."""
+    for t in texs:
+        sock = t.inputs.get("Vector")
+        n = origen(sock) if sock is not None else None
+        while n is not None and n.type == "REROUTE":
+            n = origen(n.inputs[0])
+        if n is None or n.type != "MAPPING":
+            continue
+        sc = n.inputs["Scale"]
+        if sc.is_linked:
+            v = sc.links[0].from_node
+            escala = float(v.outputs[0].default_value) if v.type == "VALUE" else 1.0
+        else:
+            escala = float(sc.default_value[0])
+        return escala, float(n.inputs["Rotation"].default_value[2])
+    return 1.0, 0.0
 
 
 materiales_ajuste, no_soportados = [], []
@@ -268,7 +497,7 @@ for nombre_mat, objs in sorted(usados.items()):
     if nombre_mat in productos:
         continue
     mat = bpy.data.materials[nombre_mat]
-    if not getattr(mat, "use_nodes", True):  # Blender 5: siempre usa nodos
+    if not getattr(mat, "use_nodes", True) if bpy.app.version < (5, 0, 0) else False:  # Blender 5: siempre usa nodos
         continue
     bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
     if bsdf is None:
@@ -276,6 +505,11 @@ for nombre_mat, objs in sorted(usados.items()):
     origen_color = origen(bsdf.inputs["Base Color"])
     if origen_color is not None and origen_color.type == "TEX_IMAGE":
         continue  # el USD lo trae bien
+    a = bsdf.inputs["Alpha"]
+    if a.is_linked and a.links[0].from_node.type == "TEX_IMAGE" and a.links[0].from_socket.name == "Color":
+        # Recorte con una mascara aparte (hojas de la planta): M_IKEA_Ajuste no recorta y perderian la silueta.
+        # (Los cuadros usan el alfa de su propia imagen y siguen por aqui, como antes.)
+        continue
     receta, notas = dict(material=nombre_mat, objetos=objs, brillo=1.0, tinte=[1.0, 1.0, 1.0]), []
     if not seguir_color(bsdf.inputs["Base Color"], receta, notas):
         no_soportados.append("{} ({})".format(nombre_mat, "; ".join(notas)))
@@ -288,6 +522,14 @@ for nombre_mat, objs in sorted(usados.items()):
     nmap = origen(bsdf.inputs["Normal"])
     tex_n = imagen_arriba(origen(nmap.inputs["Color"])) if nmap is not None and nmap.type == "NORMAL_MAP" else None
     receta["normal"] = archivo_de(tex_n.image) if tex_n else None
+    if nmap is not None and nmap.type == "NORMAL_MAP":
+        receta["normal_fuerza"] = float(nmap.inputs["Strength"].default_value)
+    # Escala y rotacion de las UV (nodo Mapping antes de las texturas). Sin esto, el piso salia con las
+    # tablas giradas 90 grados y el relieve de la pared estirado (escala 1 en un muro de 9 m).
+    texs = [n for n in mat.node_tree.nodes if n.type == "TEX_IMAGE"]
+    escala, rot = mapeo_de(texs)
+    receta["uv_escala"] = escala
+    receta["uv_rot"] = rot
     receta["notas"] = notas
     materiales_ajuste.append(receta)
 
@@ -296,6 +538,33 @@ with open(ruta_json, "w", encoding="utf-8") as f:
     json.dump({"producto": materiales_producto, "ajuste": materiales_ajuste}, f, indent=2, ensure_ascii=False)
 print("[IKEA] Materiales de producto:", len(materiales_producto), "| con ajuste de color:", len(materiales_ajuste), "->", ruta_json)
 print("[IKEA] Sin traducir (van a la tabla manual de Unreal):", no_soportados)
+
+# --- Mapas UV sobrantes ---
+# Si una malla trae 2+ mapas UV, el USD los lleva todos y Unreal puede usar el equivocado como UV0.
+# Caso real: el pino trae "UVMap" (el bueno) y "UVChannel_1", que en las hojas vale (0,0) en todos
+# los vertices -> las hojas leen la esquina transparente de la textura y desaparecen.
+# Dejamos solo el mapa de render activo (y los que algun nodo de sus materiales pida por nombre).
+quitados = []
+for me in {o.data for o in bpy.data.objects if o.type == "MESH" and o.data is not None}:
+    uvs = getattr(me, "uv_layers", None)
+    if uvs is None or len(uvs) < 2:
+        continue
+    usados = set()
+    for mat in me.materials:
+        if mat and getattr(mat, "node_tree", None):
+            for n in mat.node_tree.nodes:
+                nombre_uv = getattr(n, "uv_map", "")
+                if nombre_uv:
+                    usados.add(nombre_uv)
+    activo = next((u.name for u in uvs if u.active_render), uvs[0].name)
+    for nombre_uv in [u.name for u in uvs]:
+        if nombre_uv != activo and nombre_uv not in usados:
+            try:
+                uvs.remove(uvs[nombre_uv])
+                quitados.append("{}:{}".format(me.name, nombre_uv))
+            except Exception as e:   # mallas enlazadas desde otra biblioteca no se pueden editar
+                print("[IKEA] No pude quitar UV", me.name, nombre_uv, e)
+print("[IKEA] Mapas UV sobrantes quitados:", quitados)
 
 # --- Exportar (solo pasamos opciones que existan en esta version de Blender) ---
 props = {p.identifier for p in bpy.ops.wm.usd_export.get_rna_type().properties}

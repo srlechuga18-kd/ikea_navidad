@@ -3,7 +3,7 @@
 // Convencion del nivel (todo en cm, igual que el mundo real):
 //   - El plano del LED esta en X = PlanoLED_X (por defecto 0). La sala virtual vive DETRAS (X > 0).
 //   - El piso real esta en Z = 0.
-//   - Esta camara se coloca donde esta la camara real (montaje 8 dic: X = -400, Y = 0, Z = 125) con rotacion 0 (mirando hacia +X).
+//   - Esta camara se coloca donde esta la camara real (montaje B, 11 dic: X = -530, Y = 0, Z = 125) con rotacion 0 (mirando hacia +X).
 // Con eso calcula sola el angulo de vision y el lens shift para que el encuadre coincida EXACTO con el LED.
 
 #pragma once
@@ -35,7 +35,7 @@ public:
 
 	/** Ancho fisico del LED. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LED", meta = (Units = "cm", ClampMin = "1"))
-	float AnchoLED = 300.f;
+	float AnchoLED = 400.f;
 
 	/** Alto fisico del LED. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LED", meta = (Units = "cm", ClampMin = "1"))

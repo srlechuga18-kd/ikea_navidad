@@ -27,7 +27,8 @@ enum class EEstadoLED : uint8
 	Decorando        UMETA(DisplayName = "Decorando"),         // animacion de decorado -> scene.ready
 	PrepararFoto     UMETA(DisplayName = "Preparar foto"),     // sala decorada + UI "Hora de la foto"
 	CuentaRegresiva  UMETA(DisplayName = "Cuenta regresiva"),  // numeros 10...0
-	FotoTomada       UMETA(DisplayName = "Foto tomada")        // sala decorada, sin UI (captura y preview)
+	FotoTomada       UMETA(DisplayName = "Foto tomada"),       // sala decorada, sin UI (captura y preview)
+	Despedida        UMETA(DisplayName = "Despedida")          // UI "Que siempre haya espacio..." antes del reinicio
 };
 
 /** Una respuesta del quiz: que opcion (1-3) se eligio en que pregunta (1-3). */
@@ -41,4 +42,26 @@ struct FSeleccionQuiz
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Quiz", meta = (ClampMin = "1", ClampMax = "3"))
 	int32 Opcion = 1;
+};
+
+/**
+ * Animacion de arte (muestreada en Blender) de UN componente de la decoracion importada.
+ * Final = su transform relativo en reposo (como quedo al importar).
+ * Cuadros = por cada frame, el "delta" local que se aplica antes de Final (Delta * Final).
+ * En Unity seria un AnimationClip "horneado" a mano: una lista de poses por frame.
+ */
+USTRUCT(BlueprintType)
+struct FPistaAnimacion
+{
+	GENERATED_BODY()
+
+	/** Nombre del componente dentro del actor de decoracion importado. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Decoracion")
+	FName Componente;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Decoracion")
+	FTransform Final;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Decoracion")
+	TArray<FTransform> Cuadros;
 };

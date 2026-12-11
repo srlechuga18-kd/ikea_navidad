@@ -28,10 +28,19 @@ usd = usds[-1]
 nombre = os.path.splitext(os.path.basename(usd))[0]
 destino = "/Game/IKEA/Sala/" + nombre
 carpeta_outliner = "Sala/" + nombre
+
+# importar_decoracion.py reutiliza este script: define IKEA_PARAMS antes de ejecutarlo
+IKEA_PARAMS = globals().get("IKEA_PARAMS")
+if IKEA_PARAMS:
+    usd = IKEA_PARAMS["usd"]
+    carpeta = os.path.dirname(usd)
+    nombre = os.path.splitext(os.path.basename(usd))[0]
+    destino = IKEA_PARAMS["destino"]
+    carpeta_outliner = IKEA_PARAMS["carpeta_outliner"]
 unreal.log("[IKEA] Importando " + usd)
 
 
-ETIQUETA = unreal.Name("SalaImportada")
+ETIQUETA = unreal.Name(IKEA_PARAMS["etiqueta"] if IKEA_PARAMS else "SalaImportada")
 
 
 def es_de_sala(a):
@@ -84,6 +93,10 @@ def importar_textura(ruta, srgb, normal=False):
     if normal:
         tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
         tex.set_editor_property("srgb", False)
+        # Blender lee las normales en formato OpenGL (verde hacia arriba); Unreal en DirectX (verde abajo).
+        # Sin invertir el verde, el relieve se ve "al reves" (hundido donde deberia sobresalir).
+        if "dx" not in os.path.basename(ruta).lower():
+            tex.set_editor_property("flip_green_channel", True)
     else:
         tex.set_editor_property("srgb", srgb)
         if not srgb:
@@ -92,9 +105,19 @@ def importar_textura(ruta, srgb, normal=False):
     return tex
 
 
+# Materiales de producto que usan otro master (mismos parametros que M_IKEA_Producto).
+# Hojas: modelo de sombreado "Two Sided Foliage" (la luz las atraviesa) -> se ven menos falsas.
+MASTER_ESPECIAL = {
+    "PineLeaves_001_mat": "/Game/IKEA/Materials/M_IKEA_Hojas",
+}
+
+
 def crear_instancia(datos, master):
-    """Crea o actualiza MI_IKEA_<material> hija de M_IKEA_Producto."""
+    """Crea o actualiza MI_IKEA_<material> hija de M_IKEA_Producto (o de su master especial)."""
     mel = unreal.MaterialEditingLibrary
+    especial = MASTER_ESPECIAL.get(datos["material"])
+    if especial and unreal.EditorAssetLibrary.does_asset_exist(especial):
+        master = unreal.EditorAssetLibrary.load_asset(especial)
     nombre = "MI_IKEA_" + limpiar(datos["material"])
     ruta = DESTINO_AUTO + "/" + nombre
     mi = unreal.EditorAssetLibrary.load_asset(ruta) if unreal.EditorAssetLibrary.does_asset_exist(ruta) else None
@@ -145,7 +168,86 @@ MATERIALES_FIJOS = {
     "Glass_mat": "/Game/IKEA/Materials/M_IKEA_Vidrio",                      # puertas del HEMNES
     "Glass04_001_mat": "/Game/IKEA/Materials/M_IKEA_VidrioColor",           # florero de vidrio ambar (Decorative_set_01_007)
     "Material__207_mat": "/Game/IKEA/Materials/M_IKEA_Vidrio",               # Glass.001
+    "Fabric_mat": "/Game/IKEA/Materials/M_IKEA_Pantalla",                   # pantalla de la lampara (brilla)
 }
+
+
+# Ajustes finos que sobreviven a los reimports: material de Blender (+ _mat) -> {parametro: valor}
+PARAMETROS_MANUALES = {
+    "Wall_mat": {"FuerzaNormal": 2.5},        # Blender usa 7; en Unreal eso exagera el relieve
+    "wood_floor_mat": {"Brillo": 2.5},        # piso miel como en el render de arte
+    # IVAR (cuerpo y puertas): en la referencia es pintura mate; su textura de metal lo hacia brillar raro
+    "material_9ab8c613_212f_401b_9726_c356813c82f2_mat": {"UsarMetalRugTex": 0.0, "Metal": 0.0, "Rugosidad": 0.8},
+    "material_da4d8530_dd75_4e8e_8848_1aa22517f05b_mat": {"Metal": 0.0, "Rugosidad": 0.8},
+}
+# Piezas que NO deben hacer sombra (nombre del objeto de Blender, sin importar mayusculas/puntos)
+COMPONENTES_SIN_SOMBRA = {"Metal", "Glass.001"}   # socket y foco de la lampara: no estorban a la luz del foco
+# La tela de la pantalla SI hace sombra con las demas luces, pero la luz de la lampara la atraviesa.
+# Truco de canales: la tela vive solo en el canal 2; ILU_Lampara NO tiene el canal 2 (no la ve), las demas si.
+COMPONENTES_CANAL_TELA = {"Fabric"}
+# Piezas que NO reciben la luz de ventana (ILU_Ventana usa solo el canal 0; estas usan solo el canal 1).
+# Las demas luces (lampara, rellenos) deben tener los canales 0 y 1 marcados para seguir iluminandolas.
+# Ojo: Unreal le quita el numero final a algunos nombres ("IVAR_505.312.52" llega como "IVAR_505_312")
+COMPONENTES_SIN_VENTANA = set()   # ya no hace falta: los brillos del IVAR eran del normal (EmptyNormal), no de la luz
+
+
+def aplicar_parametros_manuales():
+    mel = unreal.MaterialEditingLibrary
+    for material, params in PARAMETROS_MANUALES.items():
+        ruta = DESTINO_AUTO + "/MI_IKEA_" + limpiar(material)
+        if not unreal.EditorAssetLibrary.does_asset_exist(ruta):
+            unreal.log_warning("[IKEA] Parametros manuales: no existe " + ruta)
+            continue
+        mi = unreal.EditorAssetLibrary.load_asset(ruta)
+        for nombre_param, valor in params.items():
+            mel.set_material_instance_scalar_parameter_value(mi, nombre_param, float(valor))
+        mel.update_material_instance(mi)
+        unreal.EditorAssetLibrary.save_loaded_asset(mi)
+        unreal.log("[IKEA] Parametros manuales en {}: {}".format(mi.get_name(), params))
+
+
+def nombre_base(nombre_componente):
+    """'Fabric_0' -> 'fabric', 'IVAR_505_312_001_0' -> 'ivar505312001' (Unreal agrega _0, _1... a los componentes)."""
+    return re.sub(r"[^a-z0-9]", "", re.sub(r"_\d+$", "", nombre_componente).lower())
+
+
+def quitar_sombras(nuevos):
+    objetivo = {re.sub(r"[^a-z0-9]", "", n.lower()) for n in COMPONENTES_SIN_SOMBRA}
+    n = 0
+    for a in nuevos:
+        for c in a.get_components_by_class(unreal.SceneComponent):
+            if nombre_base(c.get_name()) in objetivo:
+                for p in [c] + list(c.get_children_components(True)):
+                    if isinstance(p, unreal.PrimitiveComponent):
+                        p.set_cast_shadow(False)
+                        n += 1
+    unreal.log("[IKEA] Componentes sin sombra: {}".format(n))
+    objetivo = {re.sub(r"[^a-z0-9]", "", x.lower()) for x in COMPONENTES_SIN_VENTANA}
+    canales = unreal.LightingChannels()
+    canales.set_editor_property("channel0", False)
+    canales.set_editor_property("channel1", True)
+    k = 0
+    for a in nuevos:
+        for c in a.get_components_by_class(unreal.SceneComponent):
+            if nombre_base(c.get_name()) in objetivo:
+                for p in [c] + list(c.get_children_components(True)):
+                    if isinstance(p, unreal.PrimitiveComponent):
+                        p.set_editor_property("lighting_channels", canales)
+                        k += 1
+    unreal.log("[IKEA] Componentes sin luz de ventana (canal 1): {}".format(k))
+    objetivo = {re.sub(r"[^a-z0-9]", "", x.lower()) for x in COMPONENTES_CANAL_TELA}
+    tela = unreal.LightingChannels()
+    tela.set_editor_property("channel0", False)
+    tela.set_editor_property("channel2", True)
+    k = 0
+    for a in nuevos:
+        for c in a.get_components_by_class(unreal.SceneComponent):
+            if nombre_base(c.get_name()) in objetivo:
+                for p in [c] + list(c.get_children_components(True)):
+                    if isinstance(p, unreal.PrimitiveComponent):
+                        p.set_editor_property("lighting_channels", tela)
+                        k += 1
+    unreal.log("[IKEA] Componentes de tela (canal 2): {}".format(k))
 
 
 def aplicar_materiales_fijos(nuevos):
@@ -201,6 +303,10 @@ def aplicar_materiales_ajuste(ajustes, componentes):
         n = importar_textura(datos.get("normal"), srgb=False, normal=True)
         if n:
             mel.set_material_instance_texture_parameter_value(mi, "NormalTex", n)
+        # Mapping de Blender: escala de UV, rotacion (en vueltas: 1 = 360 grados) y fuerza del normal
+        mel.set_material_instance_scalar_parameter_value(mi, "EscalaUV", float(datos.get("uv_escala", 1.0)))
+        mel.set_material_instance_scalar_parameter_value(mi, "RotacionUV", float(datos.get("uv_rot", 0.0)) / (2 * math.pi))
+        mel.set_material_instance_scalar_parameter_value(mi, "FuerzaNormal", float(datos.get("normal_fuerza", 1.0)))
         mel.update_material_instance(mi)
         unreal.EditorAssetLibrary.save_loaded_asset(mi)
         k = asignar_por_material(componentes, datos["material"], mi)
@@ -351,10 +457,11 @@ with unreal.ScopedEditorTransaction("Importar sala " + nombre):
     # que vive fuera de la sala y sobrevive a los reimports. Las de Blender quedan como referencia:
     # para consultarlas, selecciona una y marca "Visible".
     apagadas = []
-    for a in nuevos:
-        for c in a.get_components_by_class(unreal.LightComponent):
-            c.set_visibility(False)
-            apagadas.append(a.get_actor_label())
+    if not (IKEA_PARAMS and IKEA_PARAMS.get("conservar_luces")):  # la decoracion conserva sus luces (farol, muneco)
+        for a in nuevos:
+            for c in a.get_components_by_class(unreal.LightComponent):
+                c.set_visibility(False)
+                apagadas.append(a.get_actor_label())
     unreal.log("[IKEA] Luces de Blender apagadas ({}): {}".format(len(apagadas), apagadas))
 
     # Nanite en todas las mallas importadas: aguanta millones de poligonos (pino, plantas)
@@ -373,11 +480,41 @@ with unreal.ScopedEditorTransaction("Importar sala " + nombre):
     # 5. Materiales de producto IKEA (los que el USD no trae completos)
     aplicar_materiales_producto(nuevos)
     aplicar_materiales_fijos(nuevos)
+    aplicar_parametros_manuales()
+    quitar_sombras(nuevos)
+
+    # Inventario de componentes (para diagnosticar nombres): Importar/<nombre>_componentes.txt
+    try:
+        lineas = []
+        for a in nuevos:
+            for c in a.get_components_by_class(unreal.SceneComponent):
+                extra = ""
+                if isinstance(c, unreal.StaticMeshComponent):
+                    sm = c.static_mesh
+                    mats = [c.get_material(i).get_name() if c.get_material(i) else "-" for i in range(c.get_num_materials())]
+                    extra = " | malla={} | mats={}".format(sm.get_name() if sm else "-", mats)
+                padre = c.get_attach_parent()
+                lineas.append("{} [{}] padre={}{}".format(c.get_name(), c.get_class().get_name(),
+                                                         padre.get_name() if padre else "-", extra))
+        with open(os.path.join(carpeta, nombre + "_componentes.txt"), "w", encoding="utf-8") as fco:
+            fco.write("\n".join(lineas))
+        unreal.log("[IKEA] Inventario de componentes: {} -> {}".format(len(lineas), nombre + "_componentes.txt"))
+    except Exception as ex:
+        unreal.log_warning("[IKEA] No pude escribir el inventario de componentes: {}".format(ex))
 
     # 6. Esconder el blockout
     for a in actors.get_all_level_actors():
         if a.get_actor_label().startswith("BLK_") or a.get_actor_label() == "REF_LED":
             a.set_actor_hidden_in_game(True)
             a.set_is_temporarily_hidden_in_editor(True)
+            # Escondido no basta: Lumen y las sombras siguen viendo la geometria escondida y
+            # el blockout le hace sombra a la sala. Le quitamos todo efecto en la luz.
+            for c in a.get_components_by_class(unreal.PrimitiveComponent):
+                for prop, val in (("cast_shadow", False), ("affect_distance_field_lighting", False),
+                                  ("affect_dynamic_indirect_lighting", False), ("visible_in_ray_tracing", False)):
+                    try:
+                        c.set_editor_property(prop, val)
+                    except Exception:
+                        pass
 
 unreal.log("[IKEA] Sala '{}' lista en la carpeta '{}' del Outliner.".format(nombre, carpeta_outliner))

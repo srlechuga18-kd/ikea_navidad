@@ -17,31 +17,29 @@ Activación física para IKEA. Hay dos pantallas:
 
 | | |
 |---|---|
-| LED (cambio 8 dic) | **3.00 × 2.50 m** activo (proporción **6:5**), desde el piso, pitch **1.8 mm** (≈1667×1389 px nativos, por confirmar con proveedor). Marco físico de 8 cm a los lados y arriba |
-| Resolución de trabajo | **6:5** (ej. 1920×1600; ventana de prueba 960×800). La resolución final la define el procesador del LED |
-| PC del LED | **Alienware Aurora R13**: Intel Core i7-12700KF, 32 GB DDR5, SSD 1 TB, **RTX 5070 12 GB GDDR7** (Windows). Pendiente: salida al procesador del LED (puerto y resolución) |
+| LED (montaje B, 11 dic) | **Absen PL1.9 Plus V2**: **4.00 × 2.50 m** activo (40 gabinetes de 50 cm, 8 × 5), al piso, pitch 1.953 mm. Lienzo nativo **2048 × 1280 px (8:5)** |
+| Resolución de trabajo | **2048 × 1280** (ventana de prueba 1024 × 640). La UI se diseña a esa resolución |
+| PC del LED | **Alienware Aurora R13**: Intel Core i7-12700KF, 32 GB DDR5, SSD 1 TB, **RTX 5070 12 GB GDDR7** (Windows) |
+| Touch | Dell P2424HT 23.8" + Mac mini en tótem; red local con la CPU del LED |
 | Comunicación | **WebSocket** con la Mac del touch (servidor) ↔ Unreal (cliente). Ver §5 |
 
-## 2.1 Geometría física (montaje del 8 dic: `Docs/Referencias/Montaje_LED_3x2.5_2026-12-08.pdf`)
+## 2.1 Geometría física (montaje B: `IKEA_Plano_Final_Opcion_B.pdf`)
 
-Origen del plano de montaje: centro del LED a nivel de piso.
+Origen: X = 0 en el centro del LED, Y = 0 en su cara frontal, Y positivo hacia la cámara.
 
 | | |
 |---|---|
-| Cámara real | **Sony A7 III** (full frame 36×24), lente **50 mm**, nivelada (0°) |
-| Cámara → LED | **4.00 m** |
-| Altura del centro del lente | **1.25 m** (= centro del LED → **ya no hay lens shift**, shift 0) |
-| Sillón | **2.10 × 0.95 m** (provisional). Respaldo a **0.70 m** del LED; rostros a **1.00 m** del LED (3.00 m de la cámara) |
-| Foto impresa | **4:3** dentro de papel **6×4"** (1600×1200 px + márgenes laterales) |
-| Zona del LED en la foto 4:3 | **2.54 × 1.90 m**: horizontal ±1.27 m; vertical de **0.30 m a 2.20 m**. Quedan ~0.30 m fuera arriba y abajo, ~0.23 m a cada lado |
-| Luces de participantes | Dos LED suaves en X ±1.65 m, a 2.35 m del LED, centro a 2.05 m de altura, 20° hacia abajo |
+| Cámara real | **Sony A7 III** + **50 mm**, en (0, 5.30): **5.30 m** del LED, lente a **1.25 m**, inclinada −1.2° |
+| Sillón | 2.10 × 0.95 m (supuesto): respaldo a 1.70 m del LED, frente a 2.65 m. **Rostros a 2.00 m** del LED (3.30 m de la cámara) |
+| Foto | **3:2 nativa**, sin recorte; DNP 6 × 4". Toma 3.76–3.79 m de ancho del LED y llega a 2.395 m de alto (90.4 % del área activa) |
+| Luces de participantes | Dos continuas con difusión en (±2.05, 3.50), a 2.05 m de altura, apuntando a los rostros sin bañar el LED |
+| Regalos físicos | Dos grupos de cajas a 20–30 cm del LED, cubriendo X = 1.23 a 1.91 m a cada lado, para ocultar la unión |
 
 **Consecuencias para Unreal:**
-- `BP_CamaraLED` en **(−400, 0, 125)**; componente con **AnchoLED 300, AltoLED 250**. El componente off-axis se queda (si el LED se sube en peana o cambia la altura de cámara, el shift se calcula solo).
-- **La foto ya no incluye el piso del LED** (empieza a 0.30 m). El horizonte de la sala virtual queda a 1.25 m en el LED.
-- **Las personas tapan casi todo el ancho de la foto en la franja baja/media:** respaldo ≈ 0.77 m y cabezas ≈ 1.25–1.35 m sobre el LED; grupo de hasta 1.80 m de ancho ≈ ±1.2 m sobre el LED. **Lo que más se ve: la franja de ~1.4 a 2.2 m del LED, a todo lo ancho.**
-- En la pared del fondo (2.25 m detrás del LED): la foto cubre **±2.0 m** a lo ancho y hasta **~2.7 m** de alto; por encima de las cabezas desde **~1.5 m**. El LED completo (vista en vivo) llega a **±2.35 m** y **3.2 m** de alto en esa pared.
-- La composición de arte (v2) se hizo para el montaje anterior (LED 4×3, cámara a 5.25 m y 0.90 m). **El encuadre es responsabilidad del lado de Unreal**: la sala de arte se coloca respecto al LED con el actor `ANCLA_SALA` (ver `Docs/PIPELINE.md`).
+- `BP_CamaraLED` en **(−530, 0, 125)**; componente con **AnchoLED 400, AltoLED 250, BaseLED_Z 0**. La inclinación de −1.2° de la Sony no se replica: la cámara virtual siempre mira perpendicular al LED (el off-axis se encarga).
+- Proporción del LED (1.6) = proporción de la salida 2048 × 1280: sin barras ni deformación.
+- En la pared del fondo (≈2.6 m detrás del LED) el LED completo muestra **±3.0 m** a lo ancho y hasta **≈3.1 m** de alto: la sala de arte (pared de ±4.8 m y 4.7 m de alto) lo cubre.
+- Este montaje se parece al que usó arte para componer (cámara a 5.25 m), así que el encuadre original de arte debería funcionar casi directo.
 - Riesgo de **moiré** (pitch 1.8 mm a 4 m): evitar patrones finos y de alto contraste en las texturas virtuales; fotógrafo: enfoque en rostros.
 - **Exposición fija en Unreal** (sin auto-exposure): el brillo del LED se calibra con la Sony en sitio, sin "lavar" el fondo con las luces de participantes.
 
