@@ -23,7 +23,11 @@ if clase is None:
 
 # Adornos opacos con la luz ADENTRO (el muneco es solido): pasan al canal 2 para no tapar su propia luz.
 # El farol NO va aqui: tiene vidrios, su luz sale por ellos y su armazon debe verse iluminado.
-ADORNOS_OPACOS_CON_LUZ = {"SnowMan"}
+ADORNOS_OPACOS_CON_LUZ = set()
+# Adornos TRANSLUCIDOS con la luz adentro (papel de las estrellas, nieve del muneco): no hacen sombra, asi
+# su luz los atraviesa (como el Translucent BSDF de Blender) y los ilumina por dentro -> con M_IKEA_Papel
+# (Two Sided Foliage) se ven encendidos por fuera. Si estuvieran en el canal 2 su luz no los tocaria.
+ADORNOS_TRANSLUCIDOS_CON_LUZ = {"SnowMan", "EstrellasVerde"}
 # Luces de adornos por COLECCION de arte (los nombres Point.005, Point.006... se repiten entre opciones).
 # (lumens por luz, color sRGB). Base: kit de arte B08/B09, bajados para nuestra exposicion.
 LUCES_POR_COLECCION = {
@@ -31,6 +35,8 @@ LUCES_POR_COLECCION = {
     "Farol": (10.0, "FFE4C7"),           # O1
     # Velas: pegadas a la pared -> poca potencia y radio corto (una vela real alumbra su rinconcito)
     "Candelabro_Rojo": (0.6, "FFB46B", 120.0),  # O2: 5 velas, flama ~1900 K
+    "Candle wide": (1.5, "FFB46B", 150.0),      # O3: vela ancha con portavelas
+    "EstrellasVerde": (1.0, "FFE9B0", 220.0),    # O3: estrellas verdes con luz adentro (BFx): halo en la pared
     "CandleBoot": None,                         # O2: vela de la bota -> sin luz (se veia como luz suelta en el piso)
 }
 LUZ_DEFAULT = (5.0, "FFD8A8")
@@ -151,6 +157,13 @@ for usd_deco in usds:
                         p.set_editor_property("lighting_channels", solo2)
                         n_adorno += 1
                 unreal.log("[IKEA] {}: {} piezas del adorno en canal 2".format(e["nombre"], n_adorno))
+            if e.get("luces") and e["coleccion"] in ADORNOS_TRANSLUCIDOS_CON_LUZ:
+                n_tr = 0
+                for p in [raiz] + list(raiz.get_children_components(True)):
+                    if isinstance(p, unreal.PrimitiveComponent):
+                        p.set_cast_shadow(False)
+                        n_tr += 1
+                unreal.log("[IKEA] {}: {} piezas translucidas (sin sombra, su luz las atraviesa)".format(e["nombre"], n_tr))
             if e.get("luces"):
                 # El vidrio de verdad deja pasar la luz: los cristales no hacen sombra. El resto del farol
                 # (tapa, base, barrotes) si, y queda iluminado por dentro como una linterna real.

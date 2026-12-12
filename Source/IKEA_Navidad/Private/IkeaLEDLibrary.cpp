@@ -4,6 +4,7 @@
 #include "Engine/Engine.h"
 #include "Components/SceneComponent.h"
 #include "Components/LightComponent.h"
+#include "UObject/UnrealType.h"
 
 bool UIkeaLEDLibrary::EstadoDesdePantalla(const FString& Pantalla, EEstadoLED& Estado)
 {
@@ -165,4 +166,121 @@ void UIkeaLEDLibrary::AjustarLucesDeco(const UObject* WorldContextObject, FName 
 			L->SetIntensity(*B * FMath::Clamp(Factor, 0.f, 1.f));
 		}
 	}
+}
+
+
+// ---------- Decoracion por respuesta ----------
+// Los controladores son Blueprints (BP_ObjetoDecorativo): sus variables y eventos se leen por NOMBRE con
+// reflexion. En Unity seria GetComponent + SendMessage("Aparecer"). Si renombras una variable o un
+// evento en el Blueprint, hay que cambiar el nombre aqui.
+namespace
+{
+	UObject* LeerObjeto(UObject* O, FName Nombre)
+	{
+		if (FObjectPropertyBase* P = FindFProperty<FObjectPropertyBase>(O->GetClass(), Nombre))
+		{
+			return P->GetObjectPropertyValue_InContainer(O);
+		}
+		return nullptr;
+	}
+
+	FName LeerNombre(UObject* O, FName Nombre)
+	{
+		if (FNameProperty* P = FindFProperty<FNameProperty>(O->GetClass(), Nombre))
+		{
+			return P->GetPropertyValue_InContainer(O);
+		}
+		return NAME_None;
+	}
+
+	float LeerFloat(UObject* O, FName Nombre)
+	{
+		// En UE5 las variables "Float" de Blueprint son double
+		if (FDoubleProperty* D = FindFProperty<FDoubleProperty>(O->GetClass(), Nombre))
+		{
+			return float(D->GetPropertyValue_InContainer(O));
+		}
+		if (FFloatProperty* F = FindFProperty<FFloatProperty>(O->GetClass(), Nombre))
+		{
+			return F->GetPropertyValue_InContainer(O);
+		}
+		return 0.f;
+	}
+
+	bool LlamarEvento(UObject* O, FName Evento)
+	{
+		UFunction* F = O->FindFunction(Evento);
+		if (!F || F->ParmsSize > 0)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[IKEA] %s no tiene el evento '%s' (sin parametros)"), *O->GetName(), *Evento.ToString());
+			return false;
+		}
+		O->ProcessEvent(F, nullptr);
+		return true;
+	}
+}
+
+float UIkeaLEDLibrary::AplicarRespuestaDeco(const UObject* WorldContextObject, UOpcionDecoracion* Nueva, bool bAnimar)
+{
+	UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::ReturnNull) : nullptr;
+	if (!World || !Nueva)
+	{
+		return 0.f;
+	}
+	float Fin = 0.f;
+	int32 Aparecen = 0, Esconden = 0;
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		UOpcionDecoracion* Op = Cast<UOpcionDecoracion>(LeerObjeto(*It, TEXT("Opcion")));
+		if (!Op || Op->Pregunta != Nueva->Pregunta)
+		{
+			continue;   // no es controlador de decoracion, o es de otra pregunta
+		}
+		USceneComponent* Raiz = BuscarComponenteDeco(WorldContextObject, LeerNombre(*It, TEXT("EtiquetaDeco")), LeerNombre(*It, TEXT("Raiz")));
+		const bool bVisible = Raiz && Raiz->IsVisible();
+		if (Op == Nueva)
+		{
+			if (bVisible)
+			{
+				continue;   // ya estaba: no repetir la animacion
+			}
+			if (bAnimar && LlamarEvento(*It, TEXT("Aparecer")))
+			{
+				Fin = FMath::Max(Fin, LeerFloat(*It, TEXT("Retraso")) + LeerFloat(*It, TEXT("Duracion")));
+			}
+			else if (!bAnimar)
+			{
+				LlamarEvento(*It, TEXT("MostrarFinal"));
+			}
+			++Aparecen;
+		}
+		else if (bVisible)
+		{
+			LlamarEvento(*It, TEXT("AlResetear"));   // otra opcion de la misma pregunta (cambio de respuesta)
+			++Esconden;
+		}
+	}
+	UE_LOG(LogTemp, Log, TEXT("[IKEA] Respuesta P%d O%d: %d aparecen (%s), %d se esconden, termina en %.2f s"),
+		Nueva->Pregunta, Nueva->Opcion, Aparecen, bAnimar ? TEXT("animado") : TEXT("sin animar"), Esconden, Fin);
+	return Fin;
+}
+
+float UIkeaLEDLibrary::AsegurarRespuestasDeco(const UObject* WorldContextObject, const TArray<UOpcionDecoracion*>& Respuestas, bool bAnimar)
+{
+	float Fin = 0.f;
+	for (UOpcionDecoracion* R : Respuestas)
+	{
+		Fin = FMath::Max(Fin, AplicarRespuestaDeco(WorldContextObject, R, bAnimar));
+	}
+	return Fin;
+}
+
+void UIkeaLEDLibrary::ReemplazarRespuesta(TArray<UOpcionDecoracion*>& Respuestas, UOpcionDecoracion* Nueva)
+{
+	if (!Nueva)
+	{
+		return;
+	}
+	Respuestas.RemoveAll([Nueva](const UOpcionDecoracion* R) { return !R || R->Pregunta == Nueva->Pregunta; });
+	Respuestas.Add(Nueva);
 }

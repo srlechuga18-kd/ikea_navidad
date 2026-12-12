@@ -138,13 +138,37 @@ else:
     import json as _json
     escena.frame_set(escena.frame_end)
     # Zona del pino (en el frame final, antes de borrar la sala)
+    # Cajas 3D (min, max) en metros de Blender. Antes el pino era un CIRCULO en planta: los adornos de la
+    # pared que quedan detras del pino (tiras de estrellas, corona) caian en P3 aunque estan en la pared.
+    def caja(objs, margen=(0.0, 0.0, 0.0, 0.0)):
+        pts = [o.matrix_world @ Vector(c) for o in objs if o.type == "MESH" for c in o.bound_box]
+        if not pts:
+            return None
+        mxy, mabajo, marriba = margen[0], margen[1], margen[2]
+        return (Vector((min(p.x for p in pts) - mxy, min(p.y for p in pts) - mxy, min(p.z for p in pts) - mabajo)),
+                Vector((max(p.x for p in pts) + mxy, max(p.y for p in pts) + mxy, max(p.z for p in pts) + marriba)))
+    def dentro(c, b):
+        return b is not None and all(b[0][i] <= c[i] <= b[1][i] for i in range(3))
     arbol = bpy.data.objects.get("Arbol_Navidad")
-    if arbol:
-        esq = [arbol.matrix_world @ Vector(c) for c in arbol.bound_box]
-        pino_c = Vector(((min(v.x for v in esq) + max(v.x for v in esq)) / 2, (min(v.y for v in esq) + max(v.y for v in esq)) / 2))
-        pino_r = max(max(v.x for v in esq) - min(v.x for v in esq), max(v.y for v in esq) - min(v.y for v in esq)) / 2 + 0.15
-    else:
-        pino_c, pino_r = None, 0
+    # P3: dentro de la caja del pino (+10 cm a los lados, +35 cm arriba por la estrella de la punta) PERO
+    # sin pasar 35 cm detras de su tronco. El pino esta pegado a la pared: su caja llega hasta ella y las
+    # estrellas de papel / corona de la pared quedaban "dentro". (Un cono tampoco sirve: el pino es mas
+    # frondoso que un cono y dejaba fuera esferas del frente.) En Blender +Y = hacia la pared.
+    caja_arbol = caja([arbol], (0.10, 0.0, 0.35)) if arbol else None
+    if caja_arbol:
+        eje_y = (caja_arbol[0].y + caja_arbol[1].y) / 2
+    def en_pino(c):
+        return dentro(c, caja_arbol) and c.y <= eje_y + 0.35
+    # P2: sobre / colgando de los muebles del centro (repisa, IVAR, HEMNES): su planta +5 cm,
+    # de 60 cm abajo (botas, guirnaldas que cuelgan) a 40 cm arriba (centro de los adornos que estan
+    # encima; mas alto ya son adornos colgados en la pared, como las estrellas sobre el HEMNES)
+    cajas_muebles = {}
+    for nombre_col in ("Estante", "IVAR_MUEBLE", "HEMNES_CABINET"):
+        col_m = bpy.data.collections.get(nombre_col)
+        b = caja(list(col_m.all_objects), (0.05, 0.60, 0.40)) if col_m else None
+        if b:
+            cajas_muebles[nombre_col] = b
+    print("[IKEA] Zonas: pino={} muebles={}".format(caja_arbol is not None, sorted(cajas_muebles)))
     # Unidad = objeto de decoracion mas alto cuyo padre NO es decoracion (+ todo lo que cuelga de el)
     def raiz(o):
         while o.parent is not None and o.parent in objs_deco:
@@ -170,7 +194,7 @@ else:
     # Los ancestros que no son decoracion (p. ej. el Empty del pino) no deben dibujar nada
     print("[IKEA] Decoracion: {} objetos, {} unidades; borrados {} objetos de la sala".format(len(objs_deco), len(raices), len(borrados)))
 
-    # Zona -> pregunta. P3 = pino, P1 = pared/techo (alto), P2 = centro (repisa, muebles)
+    # Zona -> pregunta. P3 = pino, P2 = repisa y muebles, P1 = pared y techo
     FORZAR_PREGUNTA = {"Farol": 2, "Gnomo_Rojo_LINK": 2}   # por nombre de la coleccion del elemento
     ALTURA_PARED = 2.0                 # metros (Blender), centro del elemento
     VISIBLES = ("MESH", "CURVE", "FONT", "SURFACE", "META", "LIGHT")
@@ -225,12 +249,12 @@ else:
         c = centro_mundo(objs)
         if col in FORZAR_PREGUNTA:
             pregunta = FORZAR_PREGUNTA[col]
-        elif pino_c is not None and (Vector((c.x, c.y)) - pino_c).length < pino_r:
-            pregunta = 3
-        elif c.z > ALTURA_PARED:
-            pregunta = 1
+        elif en_pino(c):
+            pregunta = 3                                   # en el pino
+        elif any(dentro(c, b) for b in cajas_muebles.values()):
+            pregunta = 2                                   # en la repisa o en un mueble
         else:
-            pregunta = 2
+            pregunta = 1                                   # pared y techo (todo lo demas)
         # Objetos del elemento que se mueven (la raiz y tambien hijos con animacion propia, p. ej. estrellas)
         moviles = {o: frames_con_cambio(o) for o in objs if o in muestras}
         moviles = {o: fr for o, fr in moviles.items() if fr}
@@ -280,8 +304,8 @@ else:
         _json.dump(dict(opcion=OPCION_DECO, fps=fps, elementos=elementos), fjs, indent=1, ensure_ascii=False)
     print("[IKEA] Decoracion -> " + ruta_deco)
     for e in sorted(elementos, key=lambda e: (e["pregunta"], e["coleccion"], e["nombre"])):
-        print("[IKEA]   P{} O{}  {:24s} col={:24s} anim={:>5.2f}s desde {:>5.2f}s  objetos={:<3d} animados={}{}".format(
-            e["pregunta"], e["opcion"], e["nombre"][:24], e["coleccion"][:24], e["duracion"], e["retraso"], len(e["objetos"]),
+        print("[IKEA]   P{} O{}  {:24s} col={:24s} anim={:>5.2f}s  centro=({:5.2f},{:5.2f},{:5.2f})  animados={}{}".format(
+            e["pregunta"], e["opcion"], e["nombre"][:24], e["coleccion"][:24], e["duracion"], *e["centro"],
             len(e["animados"]), "  luces={}".format(e["luces"]) if e["luces"] else ""))
 
 # --- Ancla: el ORIGEN de la escena de arte ---
@@ -526,6 +550,35 @@ def color_plano(sock):
     return None
 
 
+def valores_textura(sock, lado=32):
+    """Colores LINEALES (como los ve el shader) de la textura que alimenta un socket, en una copia
+    reducida a lado x lado. [] si no hay textura de imagen antes."""
+    n = sock.links[0].from_node if sock.is_linked else None
+    pasos = 0
+    while n is not None and n.type != "TEX_IMAGE" and pasos < 6:
+        ent = next((i for i in n.inputs if i.is_linked and i.type == "RGBA"), None)
+        n = ent.links[0].from_node if ent else None
+        pasos += 1
+    if n is None or n.type != "TEX_IMAGE" or n.image is None:
+        return []
+    try:
+        copia = n.image.copy()
+        copia.scale(lado, lado)
+        px = list(copia.pixels)
+        srgb = copia.colorspace_settings.name.lower().startswith("srgb") and not copia.is_float
+        bpy.data.images.remove(copia)
+    except Exception as e:
+        print("[IKEA] No pude leer pixeles de", n.image.name, e)
+        return []
+    def lin(v):
+        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+    out = []
+    for i in range(0, len(px), 4):
+        rgb = px[i:i + 3]
+        out.append([lin(v) for v in rgb] if srgb else rgb)
+    return out
+
+
 def seguir_color(socket, receta, notas):
     """Recorre la cadena de Base Color hacia atras. Devuelve False si hay un nodo que no sabemos traducir."""
     if not socket.is_linked:
@@ -597,6 +650,13 @@ def seguir_color(socket, receta, notas):
                 receta["color_base"] = [x * (1 - f) + y * f for x, y in zip(ca, cb)]
                 notas.append("mix con mascara procedural: {:.0f}% del color B".format(f * 100))
                 return True
+    if nodo.type == "MIX" and getattr(nodo, "data_type", "") == "RGBA" and nodo.blend_type in ("SOFT_LIGHT", "OVERLAY"):
+        # Soft Light / Overlay = variacion sutil encima de una textura (rock_wall: variacion por objeto).
+        # Se usa la textura base (A); la variacion se pierde.
+        a = next((i for i in nodo.inputs if i.enabled and i.type == "RGBA"), None)
+        if a is not None and a.is_linked:
+            notas.append("{} aproximado con la entrada A".format(nodo.blend_type.lower()))
+            return seguir_color(a, receta, notas)
     if nodo.type == "MIX_RGB" and nodo.blend_type in ("MIX", "MULTIPLY"):
         # Nodo Mix viejo (MixRGB): mismas reglas que el Mix nuevo
         fac, c1, c2 = nodo.inputs["Fac"], nodo.inputs["Color1"], nodo.inputs["Color2"]
@@ -620,11 +680,18 @@ def seguir_color(socket, receta, notas):
             m.initialize()
         except Exception:
             pass
-        xs = [0.1, 0.25, 0.4, 0.55, 0.7, 0.85]
+        # La ganancia se mide con los valores que la textura REALMENTE tiene (no tonos medios fijos):
+        # la madera de la lampara es casi negra y su curva levanta sombras; medida en tonos medios daba x1.5
+        # y en sus valores reales da mucho mas.
+        muestras = valores_textura(nodo.inputs["Color"])
         g = []
         for c in range(3):
+            xs = [p[c] for p in muestras] if muestras else [0.1, 0.25, 0.4, 0.55, 0.7, 0.85]
+            xs = [x for x in xs if x > 1e-4] or [0.1, 0.25, 0.4, 0.55, 0.7, 0.85]
             ys = [m.evaluate(m.curves[c], m.evaluate(m.curves[3], x)) for x in xs]
             g.append(sum(x * y for x, y in zip(xs, ys)) / sum(x * x for x in xs))
+        if muestras:
+            notas.append("curva medida en {} pixeles de la textura".format(len(muestras)))
         f = nodo.inputs["Fac"].default_value if not nodo.inputs["Fac"].is_linked else 1.0
         receta["tinte"] = [t * (1 - f + f * gi) for t, gi in zip(receta["tinte"], g)]
         notas.append("RGB Curves aproximado como tinte ({:.2f}, {:.2f}, {:.2f})".format(*g))
@@ -670,11 +737,21 @@ for nombre_mat, objs in sorted(usados.items()):
             bsdf.inputs["Emission Color"].is_linked or max(list(bsdf.inputs["Emission Color"].default_value)[:3]) > 0):
         continue  # brilla (focos de las guirnaldas): el USD trae el emisivo; M_IKEA_Ajuste no lo tiene
     tr = bsdf.inputs.get("Transmission Weight") or bsdf.inputs.get("Transmission")
-    if tr is not None and not tr.is_linked and tr.default_value > 0.5:
+    alfa_fija = bsdf.inputs["Alpha"]
+    # Translucent NO cuenta: es papel/cera/nieve que deja pasar luz difusa pero NO se ve a traves
+    # (estrellas verdes, muneco, vela). Solo Glass/Refraction/Transmission/alfa = se ve lo de adentro.
+    nodos_transp = {n.type for n in mat.node_tree.nodes} & {"BSDF_GLASS", "BSDF_REFRACTION"}
+    transparente = (tr is not None and (tr.is_linked or tr.default_value > 0.5)) or bool(nodos_transp) or (
+        not alfa_fija.is_linked and alfa_fija.default_value < 0.9)
+    if transparente and MODO_DECO:   # solo decoracion: en la sala, Fabric (alfa 0.8) va a M_IKEA_Tela
         # Plastico/vidrio transparente (estrellitas de las tiras: el foco va ADENTRO). Con ajuste opaco
         # tapaba el foco: va a M_IKEA_Vidrio.
         bc = bsdf.inputs["Base Color"]
-        materiales_vidrio.append(dict(material=nombre_mat, objetos=objs, transmision=float(tr.default_value),
+        # Tambien cuenta: Transmission conectada (mascara), nodos Translucent/Glass (capuchones de los focos
+        # del pino en C) o Alpha fija < 0.9.
+        materiales_vidrio.append(dict(material=nombre_mat, objetos=objs,
+                                      transmision=float(tr.default_value) if tr is not None else 0.0,
+                                      motivo=sorted(nodos_transp) or ("alpha" if not alfa_fija.is_linked and alfa_fija.default_value < 0.9 else "transmission"),
                                       color=None if bc.is_linked else list(bc.default_value)[:3]))
         continue
     a = bsdf.inputs["Alpha"]
@@ -704,6 +781,8 @@ for nombre_mat, objs in sorted(usados.items()):
     receta["uv_escala"] = escala
     receta["uv_rot"] = rot
     receta["notas"] = notas
+    met = bsdf.inputs["Metallic"]
+    receta["metal"] = float(met.default_value) if not met.is_linked else 0.0   # esferas de la corona: metalicas
     materiales_ajuste.append(receta)
 
 # --- Materiales que BRILLAN con color plano (focos, tiras LED, estrellas de luz) ---

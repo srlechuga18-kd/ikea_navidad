@@ -6,6 +6,7 @@
 #include "CoreMinimal.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "DecoracionTypes.h"
+#include "OpcionDecoracion.h"
 #include "IkeaLEDLibrary.generated.h"
 
 UCLASS()
@@ -48,4 +49,26 @@ public:
 	 *  Factor 0 = apagadas, 1 = intensidad importada. Asi la luz llega junto con su adorno, no de golpe. */
 	UFUNCTION(BlueprintCallable, Category = "IKEA|Decoracion", meta = (WorldContext = "WorldContextObject"))
 	static void AjustarLucesDeco(const UObject* WorldContextObject, FName Etiqueta, FName Raiz, float Factor);
+
+	// ---------- Decoracion por respuesta (cambio del 12 dic: cada respuesta anima su conjunto) ----------
+
+	/**
+	 * Pone en la sala el conjunto de UNA respuesta: recorre los BP_ObjetoDecorativo de esa pregunta;
+	 * los de la opcion elegida aparecen (evento "Aparecer", o "MostrarFinal" si bAnimar = false) y los de
+	 * las otras opciones de la MISMA pregunta se esconden ("AlResetear").
+	 * Los que ya estan visibles no se tocan: contestar lo mismo dos veces no repite la animacion.
+	 * Regresa cuantos segundos faltan para que termine la animacion que arranco (0 si no animo nada).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "IKEA|Decoracion", meta = (WorldContext = "WorldContextObject"))
+	static float AplicarRespuestaDeco(const UObject* WorldContextObject, UOpcionDecoracion* Nueva, bool bAnimar = true);
+
+	/** AplicarRespuestaDeco para cada respuesta de la lista (red de seguridad al llegar a scene.building
+	 *  o tras una reconexion). Regresa los segundos de la animacion mas larga que haya arrancado. */
+	UFUNCTION(BlueprintCallable, Category = "IKEA|Decoracion", meta = (WorldContext = "WorldContextObject"))
+	static float AsegurarRespuestasDeco(const UObject* WorldContextObject, const TArray<UOpcionDecoracion*>& Respuestas, bool bAnimar = true);
+
+	/** Agrega la respuesta a la lista REEMPLAZANDO la que hubiera de la misma pregunta (si la familia regresa
+	 *  y cambia de opinion no quedan dos respuestas para la pregunta 1). */
+	UFUNCTION(BlueprintCallable, Category = "IKEA|Quiz")
+	static void ReemplazarRespuesta(UPARAM(ref) TArray<UOpcionDecoracion*>& Respuestas, UOpcionDecoracion* Nueva);
 };

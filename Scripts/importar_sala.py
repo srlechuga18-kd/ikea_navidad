@@ -30,17 +30,19 @@ destino = "/Game/IKEA/Sala/" + nombre
 carpeta_outliner = "Sala/" + nombre
 
 # importar_decoracion.py reutiliza este script: define IKEA_PARAMS antes de ejecutarlo
-IKEA_PARAMS = globals().get("IKEA_PARAMS")
-if IKEA_PARAMS:
-    usd = IKEA_PARAMS["usd"]
+# Se CONSUME (pop): si se quedara en el interprete, el siguiente importar_sala.py "a mano" creeria que es
+# decoracion y reimportaria la ultima opcion en lugar de la sala (paso el 12 dic: luces de deco a 100 lm).
+PARAMS_DECO = globals().pop("IKEA_PARAMS", None)
+if PARAMS_DECO:
+    usd = PARAMS_DECO["usd"]
     carpeta = os.path.dirname(usd)
     nombre = os.path.splitext(os.path.basename(usd))[0]
-    destino = IKEA_PARAMS["destino"]
-    carpeta_outliner = IKEA_PARAMS["carpeta_outliner"]
+    destino = PARAMS_DECO["destino"]
+    carpeta_outliner = PARAMS_DECO["carpeta_outliner"]
 unreal.log("[IKEA] Importando " + usd)
 
 
-ETIQUETA = unreal.Name(IKEA_PARAMS["etiqueta"] if IKEA_PARAMS else "SalaImportada")
+ETIQUETA = unreal.Name(PARAMS_DECO["etiqueta"] if PARAMS_DECO else "SalaImportada")
 
 
 def es_de_sala(a):
@@ -61,6 +63,11 @@ def obtener_ancla():
 
 MASTER_PRODUCTO = "/Game/IKEA/Materials/M_IKEA_Producto"
 DESTINO_AUTO = "/Game/IKEA/Materials/Auto"
+if PARAMS_DECO:
+    # Cada opcion de decoracion en SU carpeta: los archivos de arte repiten nombres de material con valores
+    # distintos (Emission_mat = estrella LED fuerza 100 en B, velas fuerza 10 en C). En una carpeta
+    # compartida, la ultima opcion importada pisaba a las demas.
+    DESTINO_AUTO = destino + "/Materiales"
 
 
 def limpiar(txt):
@@ -112,12 +119,20 @@ MASTER_ESPECIAL = {
     # Pantalla de la lampara como en el kit de arte: tela con alfa 0.8 y sin emisivo. Es M_IKEA_Ajuste con
     # opacidad de tramado (dither): deja pasar ~20 % de la luz de ILU_Lampara (y su sombra), como en Blender.
     "Fabric_mat": "/Game/IKEA/Materials/M_IKEA_Tela",
+    # Translucent BSDF en Blender (papel, nieve, cera): la luz de adentro los enciende por fuera.
+    # M_IKEA_Papel = M_IKEA_Ajuste con Two Sided Foliage (crear_material_papel.py).
+    "EstrellaVerde_Papel_mat": "/Game/IKEA/Materials/M_IKEA_Papel",   # O3: estrellas verdes
+    "SnowManLow_Material_mat": "/Game/IKEA/Materials/M_IKEA_Papel",   # O1: muneco de nieve
+    "candle_mat": "/Game/IKEA/Materials/M_IKEA_Papel",                # O3: cera de la vela ancha
 }
 MASTER_FOCO = "/Game/IKEA/Materials/M_IKEA_Foco"
 BRILLO_FOCO = {   # material de Blender (+ _mat) -> BrilloFoco, para afinar en la segunda pasada
     # Focos chiquitos de las guirnaldas: en Blender cada foco ilumina las agujas de alrededor y se ven
     # muchos; en Unreal un foco de pocos pixeles solo se nota si brilla lo bastante para el bloom.
     "Emission_002_mat": 80.0,
+    "Emission_003_mat": 80.0, "Emission_004_mat": 80.0, "Emission_005_mat": 80.0,   # O3: focos de guirnaldas
+    "flame_mat": 60.0,
+    "Bfx_Mat_Emit_001_mat": 8.0,   # O3: foco dentro de las estrellas verdes (con 129 hacia una bola blanca de bloom)        # O3: flama de la vela ancha (Blender 400; con la formula quedaba en 200)
 }
 # Opacidad de los materiales con master M_IKEA_Tela (alfa del Principled BSDF de Blender)
 OPACIDAD_TELA = {"Fabric_mat": 0.8}
@@ -192,6 +207,11 @@ PARAMETROS_MANUALES = {
     "Hojas_mat": {"Saturacion": 1.5},                         # planta arriba del mueble
     "EstrellaPapel_Roja_001_mat": {"Saturacion": 1.5, "Brillo": 0.85},   # estrellas de papel
     "Baya_mat": {"Saturacion": 1.3, "Brillo": 1.8},           # bayas de la corona
+    # O3: centro encendido, puntas verde fuerte (estrella de ~24 cm de radio; papel_brillo_centro.py)
+    # El RGB Curves de arte es una curva fuerte (oscurece y satura el verde palido de la textura); el
+    # export solo lo traduce como tinte (0.60, 0.85, 0.76) y se pierde: Saturacion/Brillo lo compensan.
+    "EstrellaVerde_Papel_mat": {"Transmision": 0.35, "RadioBrillo": 12.0, "ExpBrillo": 3.0,
+                                "Saturacion": 2.2, "Brillo": 0.55},
     "Baya_001_mat": {"Saturacion": 1.3, "Brillo": 1.8},
     # IVAR (cuerpo y puertas): en la referencia es pintura mate; su textura de metal lo hacia brillar raro
     "material_9ab8c613_212f_401b_9726_c356813c82f2_mat": {"UsarMetalRugTex": 0.0, "Metal": 0.0, "Rugosidad": 0.8},
@@ -342,6 +362,8 @@ def aplicar_materiales_ajuste(ajustes, componentes):
         mel.set_material_instance_scalar_parameter_value(mi, "EscalaUV", float(datos.get("uv_escala", 1.0)))
         mel.set_material_instance_scalar_parameter_value(mi, "RotacionUV", float(datos.get("uv_rot", 0.0)) / (2 * math.pi))
         mel.set_material_instance_scalar_parameter_value(mi, "FuerzaNormal", float(datos.get("normal_fuerza", 1.0)))
+        # Metallic de Blender (necesita el parametro "Metal" en M_IKEA_Ajuste: agregar_metal_ajuste.py)
+        mel.set_material_instance_scalar_parameter_value(mi, "Metal", float(datos.get("metal", 0.0)))
         mel.update_material_instance(mi)
         unreal.EditorAssetLibrary.save_loaded_asset(mi)
         k = asignar_por_material(componentes, datos["material"], mi)
@@ -396,23 +418,23 @@ def aplicar_materiales_producto(nuevos):
     for d in (receta.get("vidrio", []) if isinstance(receta, dict) else []):
         if d["material"] in MATERIALES_FIJOS or plastico is None:
             continue
-        destino = plastico
+        mat_plastico = plastico
         if plastico.get_name() == "M_IKEA_Plastico":
             nombre_mi = "MI_IKEA_" + limpiar(d["material"])   # ojo: "nombre" es global (nombre de la sala)
             ruta_mi = DESTINO_AUTO + "/" + nombre_mi
-            destino = unreal.EditorAssetLibrary.load_asset(ruta_mi) if unreal.EditorAssetLibrary.does_asset_exist(ruta_mi) else None
-            if destino is None:
-                destino = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+            mat_plastico = unreal.EditorAssetLibrary.load_asset(ruta_mi) if unreal.EditorAssetLibrary.does_asset_exist(ruta_mi) else None
+            if mat_plastico is None:
+                mat_plastico = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
                     nombre_mi, DESTINO_AUTO, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
-            mel.set_material_instance_parent(destino, plastico)
+            mel.set_material_instance_parent(mat_plastico, plastico)
             c = d.get("color") or [1.0, 1.0, 1.0]
-            mel.set_material_instance_vector_parameter_value(destino, "Color", unreal.LinearColor(c[0], c[1], c[2], 1.0))
+            mel.set_material_instance_vector_parameter_value(mat_plastico, "Color", unreal.LinearColor(c[0], c[1], c[2], 1.0))
             for k_, v_ in PARAMETROS_MANUALES.get(d["material"], {}).items():
-                mel.set_material_instance_scalar_parameter_value(destino, k_, v_)
-            mel.update_material_instance(destino)
-            unreal.EditorAssetLibrary.save_loaded_asset(destino)
-        k = asignar_por_material(componentes, d["material"], destino)
-        unreal.log("[IKEA] Transparente: {} -> {} ({} slots)".format(d["material"], destino.get_name(), k))
+                mel.set_material_instance_scalar_parameter_value(mat_plastico, k_, v_)
+            mel.update_material_instance(mat_plastico)
+            unreal.EditorAssetLibrary.save_loaded_asset(mat_plastico)
+        k = asignar_por_material(componentes, d["material"], mat_plastico)
+        unreal.log("[IKEA] Transparente: {} -> {} ({} slots)".format(d["material"], mat_plastico.get_name(), k))
 
 
 def kelvin_a_rgb(k):
@@ -565,13 +587,13 @@ with unreal.ScopedEditorTransaction("Importar sala " + nombre):
     # que vive fuera de la sala y sobrevive a los reimports. Las de Blender quedan como referencia:
     # para consultarlas, selecciona una y marca "Visible".
     apagadas = []
-    if not (IKEA_PARAMS and IKEA_PARAMS.get("conservar_luces")):  # la decoracion conserva sus luces (farol, muneco)
+    if not (PARAMS_DECO and PARAMS_DECO.get("conservar_luces")):  # la decoracion conserva sus luces (farol, muneco)
         for a in nuevos:
             for c in a.get_components_by_class(unreal.LightComponent):
                 c.set_visibility(False)
                 apagadas.append(a.get_actor_label())
     unreal.log("[IKEA] Luces de Blender apagadas ({}): {}".format(len(apagadas), apagadas))
-    if IKEA_PARAMS and IKEA_PARAMS.get("conservar_luces"):
+    if PARAMS_DECO and PARAMS_DECO.get("conservar_luces"):
         # Luces de los adornos (muneco, farol...): USD trae la potencia de Blender en unidades que en
         # Unreal salen casi apagadas. Valores del kit de iluminacion de arte (B08/B09), en lumens.
         # Lumens y color del kit (B08/B09) bajados: 114/57 lm reventaban el IVAR con un flash blanco.
@@ -610,7 +632,7 @@ with unreal.ScopedEditorTransaction("Importar sala " + nombre):
 
     # La decoracion se anima en vivo (aparece, se mueve): sus componentes tienen que ser Movable.
     # Los muebles de la sala se quedan Static (mas baratos y su luz es mejor).
-    if IKEA_PARAMS and IKEA_PARAMS.get("conservar_luces"):
+    if PARAMS_DECO and PARAMS_DECO.get("conservar_luces"):
         k = 0
         for a in nuevos:
             for c in a.get_components_by_class(unreal.SceneComponent):
