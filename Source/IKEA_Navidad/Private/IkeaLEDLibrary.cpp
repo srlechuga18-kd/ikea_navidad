@@ -3,6 +3,7 @@
 #include "Engine/World.h"
 #include "Engine/Engine.h"
 #include "Components/SceneComponent.h"
+#include "Components/LightComponent.h"
 
 bool UIkeaLEDLibrary::EstadoDesdePantalla(const FString& Pantalla, EEstadoLED& Estado)
 {
@@ -134,4 +135,34 @@ void UIkeaLEDLibrary::AplicarPop(const UObject* WorldContextObject, FName Etique
 	FTransform T = FinalRaiz;
 	T.SetScale3D(FinalRaiz.GetScale3D() * FMath::Max(Alpha, 0.f));
 	C->SetRelativeTransform(T);
+}
+
+
+void UIkeaLEDLibrary::AjustarLucesDeco(const UObject* WorldContextObject, FName Etiqueta, FName Raiz, float Factor)
+{
+	USceneComponent* R = BuscarComponenteDeco(WorldContextObject, Etiqueta, Raiz);
+	if (!R)
+	{
+		return;
+	}
+	// La luz no puede ir delante del adorno: arte lo tiene en escala 0 casi toda la animacion y aparece
+	// al final (pop). Mientras la escala sea 0 la luz queda apagada y sube junto con el tamano del adorno.
+	// (Ademas, con el padre en escala 0 la luz colgada se colapsa al pivote del adorno, dentro del mueble.)
+	Factor = FMath::Min(Factor, (float)R->GetRelativeScale3D().GetMax());
+	// Intensidad original de cada luz, guardada la primera vez que la tocamos
+	static TMap<TWeakObjectPtr<ULightComponent>, float> Base;
+	TArray<USceneComponent*> Hijos;
+	R->GetChildrenComponents(/*bIncludeAllDescendants*/ true, Hijos);
+	for (USceneComponent* C : Hijos)
+	{
+		if (ULightComponent* L = Cast<ULightComponent>(C))
+		{
+			float* B = Base.Find(L);
+			if (!B)
+			{
+				B = &Base.Add(L, L->Intensity);
+			}
+			L->SetIntensity(*B * FMath::Clamp(Factor, 0.f, 1.f));
+		}
+	}
 }

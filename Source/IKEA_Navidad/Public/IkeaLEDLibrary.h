@@ -43,4 +43,9 @@ public:
 	/** "Pop" para elementos sin animacion de arte: escala desde 0 (Escalar/Desvanecer) o cae 50 cm (Caer). */
 	UFUNCTION(BlueprintCallable, Category = "IKEA|Decoracion", meta = (WorldContext = "WorldContextObject"))
 	static void AplicarPop(const UObject* WorldContextObject, FName Etiqueta, FName Raiz, const FTransform& FinalRaiz, float Alpha, EAnimacionAparicion Tipo);
+
+	/** Sube la intensidad de las luces que cuelgan del adorno (farol, muneco) de 0 a su valor original.
+	 *  Factor 0 = apagadas, 1 = intensidad importada. Asi la luz llega junto con su adorno, no de golpe. */
+	UFUNCTION(BlueprintCallable, Category = "IKEA|Decoracion", meta = (WorldContext = "WorldContextObject"))
+	static void AjustarLucesDeco(const UObject* WorldContextObject, FName Etiqueta, FName Raiz, float Factor);
 };

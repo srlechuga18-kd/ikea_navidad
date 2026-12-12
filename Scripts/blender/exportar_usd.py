@@ -43,10 +43,24 @@ for lc in recorrer(bpy.context.view_layer.layer_collection):
         excluidas.append(lc.name)
 print("[IKEA] Colecciones excluidas:", excluidas)
 
+# Nombres que empiezan con numero ("12", "12.001"): en USD quedan "_12" y Unreal no acepta ese nombre de
+# componente (lo cambia a "SceneComponent"), asi que el elemento no se encuentra. Les ponemos prefijo (en memoria).
+renombrados = []
+for o in list(bpy.data.objects):
+    if o.name[:1].isdigit():
+        viejo = o.name
+        o.name = "N" + viejo
+        renombrados.append("{} -> {}".format(viejo, o.name))
+if renombrados:
+    print("[IKEA] Objetos renombrados (empezaban con numero):", renombrados)
+
 # --- Decoracion: NO va en la sala (llega por su propio camino, con su animacion) ---
 # Ocultamos todos sus objetos (aunque la coleccion tambien cuelgue de otro lado, p. ej. light linking).
 # GEO = piezas fuente de arte (agujas, luces, bayas) que viven en el origen: tampoco van.
-COLECCIONES_DECORACION = {"Decoracion_A", "Decoracion_Compartida", "GEO"}
+# Cada archivo de arte trae su propia coleccion: Decoracion_A (opcion 1), Decoracion_B (opcion 2)...
+# Se toma cualquier coleccion que empiece con "Decoracion" (incluye Decoracion_Compartida).
+COLECCIONES_DECORACION = {c.name for c in bpy.data.collections if c.name.startswith("Decoracion")} | {"GEO"}
+print("[IKEA] Colecciones de decoracion:", sorted(COLECCIONES_DECORACION))
 NO_ES_DECORACION = {"GEO"}  # piezas fuente de arte (agujas, luces, bayas) en el origen: no van a ningun lado
 escena = bpy.context.scene
 
@@ -58,6 +72,44 @@ objs_geo = set()
 for col in bpy.data.collections:
     if col.name in NO_ES_DECORACION:
         objs_geo.update(col.all_objects)
+
+# --- Curvas -> malla ---
+# Las guirnaldas y tiras de luces son curvas (con bisel o Geometry Nodes). El USD las escribe como
+# "BasisCurves" y Unreal NO las importa: por eso no salian los colgantes ni las luces.
+# IMPORTANTE: se hace ANTES de borrar nada. Las hojas, focos y bayas de las guirnaldas son instancias
+# de piezas fuente (coleccion GEO); si se borra GEO primero, la guirnalda queda como un alambre.
+# Las convertimos a malla real (como "Object > Convert > Mesh"), en el ultimo frame, ya armadas.
+curvas = [o for o in bpy.context.view_layer.objects
+          if o.visible_get() and (o.type in ("CURVE", "CURVES", "SURFACE", "FONT")
+                                  or (o.type == "MESH" and any(m.type == "NODES" for m in o.modifiers)))]
+# (las mallas con Geometry Nodes tambien: su resultado depende de las piezas de GEO)
+if curvas:
+    escena.frame_set(escena.frame_end)
+    nombres = [o.name for o in curvas]
+    # Algunos Geometry Nodes dejan sus piezas como INSTANCIAS (cascabeles y focos de la repisa) y
+    # "Convert to Mesh" las tira. Agregamos al final un modificador que las vuelve malla real.
+    realizar = bpy.data.node_groups.get("IKEA_Realizar")
+    if realizar is None:
+        realizar = bpy.data.node_groups.new("IKEA_Realizar", "GeometryNodeTree")
+        realizar.interface.new_socket(name="Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+        realizar.interface.new_socket(name="Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+        n_in = realizar.nodes.new("NodeGroupInput")
+        n_out = realizar.nodes.new("NodeGroupOutput")
+        n_real = realizar.nodes.new("GeometryNodeRealizeInstances")
+        realizar.links.new(n_in.outputs[0], n_real.inputs[0])
+        realizar.links.new(n_real.outputs[0], n_out.inputs[0])
+    for o in curvas:
+        try:
+            o.modifiers.new("IKEA_Realizar", "NODES").node_group = realizar
+        except Exception as e:
+            print("[IKEA] No pude agregar Realize Instances a", o.name, e)
+    try:
+        with bpy.context.temp_override(selected_objects=curvas, selected_editable_objects=curvas,
+                                       active_object=curvas[0], object=curvas[0]):
+            bpy.ops.object.convert(target="MESH")
+        print("[IKEA] Curvas convertidas a malla:", len(nombres), nombres[:10])
+    except Exception as e:
+        print("[IKEA] ERROR convirtiendo curvas a malla:", e)
 
 if not MODO_DECO:
     # SALA: fuera la decoracion. Ocultarla no basta (Blender 5 la escribe como prims "invisibles" y
@@ -165,7 +217,8 @@ else:
     elementos, omitidos = [], []
     for r in raices:
         objs = descendientes(r)
-        if not any(o.type in VISIBLES for o in objs):
+        # Sin piezas visibles (p. ej. el gorro de papel oculto por arte): el USD no las lleva
+        if not any(o.type in VISIBLES and o.visible_get() for o in objs):
             omitidos.append(r.name)
             continue
         col = coleccion_de(r)
@@ -197,10 +250,29 @@ else:
         else:
             retraso, duracion = 0.0, 0.0
         luces = [o.name for o in objs if o.type == "LIGHT"]
+        # Posicion de cada luz en Unreal (cm). Unreal renombra las luces si el nombre ya existe en el
+        # nivel (Point_005 de la opcion 1 -> la Point.005 de la opcion 2 llega como Point_007), asi que
+        # el importador las busca por POSICION, no por nombre. Unreal X = Blender Y, Y = Blender X.
+        luces_pos = {o.name: [round(o.matrix_world.translation.y * 100, 2), round(o.matrix_world.translation.x * 100, 2),
+                              round(o.matrix_world.translation.z * 100, 2)] for o in objs if o.type == "LIGHT"}
         elementos.append(dict(nombre=r.name, coleccion=col, pregunta=pregunta, opcion=OPCION_DECO,
                               objetos=[o.name for o in objs], centro=[round(c.x, 3), round(c.y, 3), round(c.z, 3)],
                               retraso=round(retraso, 4), duracion=round(duracion, 4), fps=fps,
-                              animados=animados, luces=luces))
+                              animados=animados, luces=luces, luces_pos=luces_pos))
+    # Luces sueltas (sin padre) como la vela de CandleBoot: arte no las emparento con su adorno.
+    # Solas serian un elemento que no se ve y la luz quedaria prendida desde el inicio.
+    # Se cuelgan del elemento con geometria mas cercano de su misma coleccion.
+    solo_luz = [e for e in elementos if e["luces"] and len(e["luces"]) == len(e["objetos"])]
+    for e in solo_luz:
+        candidatos = [x for x in elementos if x["coleccion"] == e["coleccion"] and x not in solo_luz]
+        if not candidatos:
+            print("[IKEA] AVISO: luz suelta {} sin adorno en su coleccion {}".format(e["nombre"], e["coleccion"]))
+            continue
+        dest = min(candidatos, key=lambda x: (Vector(x["centro"]) - Vector(e["centro"])).length)
+        dest["luces"] += e["luces"]
+        dest["luces_pos"].update(e["luces_pos"])
+        elementos.remove(e)
+        print("[IKEA] Luz suelta {} -> colgada de {} ({})".format(e["luces"], dest["nombre"], e["coleccion"]))
     if omitidos:
         print("[IKEA] Elementos sin geometria (omitidos):", omitidos)
     ruta_deco = os.path.splitext(salida)[0] + "_decoracion.json"
@@ -409,6 +481,51 @@ for nombre_mat, objs in sorted(usados.items()):
 productos = {m["material"] for m in materiales_producto}
 
 
+def estimar_valor(sock):
+    """Valor PROMEDIO aproximado (0-1) de un socket escalar: sirve para factores de Mix conectados
+    (p. ej. la escarcha de PineNeedle: ramp(gradiente) x ramp(ruido))."""
+    if not sock.is_linked:
+        v = sock.default_value
+        return sum(list(v)[:3]) / 3 if hasattr(v, "__len__") else float(v)
+    n = sock.links[0].from_node
+    if n.type == "VALTORGB":
+        ent = n.inputs["Fac"]
+        fuente = ent.links[0].from_node.type if ent.is_linked else ""
+        if fuente == "TEX_NOISE":   # el ruido casi siempre cae alrededor de 0.5
+            xs = [0.5 + 0.12 * (i - 10) / 10 for i in range(21)]
+        else:                       # gradiente / coordenadas: parejo de 0 a 1
+            xs = [i / 40 for i in range(41)]
+        vals = [n.color_ramp.evaluate(x) for x in xs]
+        return sum((v[0] + v[1] + v[2]) / 3 for v in vals) / len(vals)
+    if n.type == "MIX" and getattr(n, "blend_type", "") == "MULTIPLY":
+        ent = [i for i in n.inputs if i.enabled and i.type == "RGBA"]
+        if len(ent) == 2:
+            return estimar_valor(ent[0]) * estimar_valor(ent[1])
+    if n.type == "MATH" and n.operation == "MULTIPLY":
+        return estimar_valor(n.inputs[0]) * estimar_valor(n.inputs[1])
+    return 0.5
+
+
+def color_plano(sock):
+    """Color fijo (sin textura) que produce un socket; None si depende de una imagen u otro nodo raro."""
+    if not sock.is_linked:
+        return list(sock.default_value)[:3]
+    n = sock.links[0].from_node
+    if n.type == "RGB":
+        return list(n.outputs[0].default_value)[:3]
+    if n.type == "VALTORGB":
+        els = n.color_ramp.elements
+        return [sum(e.color[i] for e in els) / len(els) for i in range(3)]
+    if n.type == "HUE_SAT":
+        c = color_plano(n.inputs["Color"])
+        if c is None:
+            return None
+        sat, val = n.inputs["Saturation"].default_value, n.inputs["Value"].default_value
+        l = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]
+        return [max(0.0, (l + (x - l) * sat) * val) for x in c]
+    return None
+
+
 def seguir_color(socket, receta, notas):
     """Recorre la cadena de Base Color hacia atras. Devuelve False si hay un nodo que no sabemos traducir."""
     if not socket.is_linked:
@@ -420,9 +537,18 @@ def seguir_color(socket, receta, notas):
         return receta["color"] is not None
     if nodo.type == "HUE_SAT":
         receta["brillo"] *= nodo.inputs["Value"].default_value
-        if abs(nodo.inputs["Hue"].default_value - 0.5) > 0.02 or abs(nodo.inputs["Saturation"].default_value - 1) > 0.15:
-            notas.append("hue/sat ignorados (h={:.3f} s={:.2f})".format(nodo.inputs["Hue"].default_value, nodo.inputs["Saturation"].default_value))
+        # Saturacion: M_IKEA_Ajuste la aplica con el parametro "Saturacion" (antes se ignoraba y todo salia gris)
+        receta["saturacion"] = receta.get("saturacion", 1.0) * nodo.inputs["Saturation"].default_value
+        if abs(nodo.inputs["Hue"].default_value - 0.5) > 0.02:
+            notas.append("hue ignorado (h={:.3f})".format(nodo.inputs["Hue"].default_value))
         return seguir_color(nodo.inputs["Color"], receta, notas)
+    if nodo.type == "VALTORGB":
+        # Color Ramp: lo aproximamos con el promedio de sus colores (corona: dos verdes parecidos)
+        els = nodo.color_ramp.elements
+        prom = [sum(e.color[i] for e in els) / len(els) for i in range(3)]
+        receta["color_base"] = prom
+        notas.append("color ramp aproximado con su color promedio")
+        return True
     if nodo.type == "BRIGHTCONTRAST":
         b, c = nodo.inputs["Bright"].default_value, nodo.inputs["Contrast"].default_value
         if abs(b) > 0.02 or abs(c) > 0.02:
@@ -437,6 +563,16 @@ def seguir_color(socket, receta, notas):
             return False
         ligado = [c for c in colores if c.is_linked]
         fijo = [c for c in colores if not c.is_linked]
+        if not ligado:
+            # Dos colores fijos (esferas Sphere_Pattern00): el resultado es un color plano
+            f = fac.default_value
+            a, b = list(colores[0].default_value)[:3], list(colores[1].default_value)[:3]
+            receta["color_base"] = [x * (1 - f + f * y) for x, y in zip(a, b)]
+            return True
+        if len(ligado) == 2:
+            # textura x oclusion (AO): seguimos la textura principal (A); el AO solo oscurece un poco
+            notas.append("multiply con 2 texturas: se usa la primera")
+            return seguir_color(ligado[0], receta, notas)
         if len(ligado) != 1 or len(fijo) != 1:
             return False
         f = fac.default_value
@@ -452,6 +588,30 @@ def seguir_color(socket, receta, notas):
             if 0.05 < fac.default_value < 0.95:
                 notas.append("mix {:.2f} aproximado al lado mas fuerte".format(fac.default_value))
             return seguir_color(elegido, receta, notas)
+        if fac is not None and fac.is_linked and len(colores) == 2:
+            # Factor conectado (mascara procedural, p. ej. escarcha sobre las agujas): sin textura de por
+            # medio se aproxima con la mezcla PROMEDIO de los dos colores.
+            ca, cb = color_plano(colores[0]), color_plano(colores[1])
+            if ca is not None and cb is not None:
+                f = min(max(estimar_valor(fac), 0.0), 1.0)
+                receta["color_base"] = [x * (1 - f) + y * f for x, y in zip(ca, cb)]
+                notas.append("mix con mascara procedural: {:.0f}% del color B".format(f * 100))
+                return True
+    if nodo.type == "MIX_RGB" and nodo.blend_type in ("MIX", "MULTIPLY"):
+        # Nodo Mix viejo (MixRGB): mismas reglas que el Mix nuevo
+        fac, c1, c2 = nodo.inputs["Fac"], nodo.inputs["Color1"], nodo.inputs["Color2"]
+        if not fac.is_linked:
+            f = fac.default_value
+            if nodo.blend_type == "MIX":
+                return seguir_color(c2 if f >= 0.5 else c1, receta, notas)
+            ligado = [c for c in (c1, c2) if c.is_linked]
+            fijo = [c for c in (c1, c2) if not c.is_linked]
+            if len(ligado) == 2:
+                notas.append("multiply con 2 texturas: se usa la primera")
+                return seguir_color(ligado[0], receta, notas)
+            if len(ligado) == 1 and len(fijo) == 1:
+                receta["tinte"] = [t * (1 - f + f * x) for t, x in zip(receta["tinte"], list(fijo[0].default_value)[:3])]
+                return seguir_color(ligado[0], receta, notas)
     if nodo.type == "CURVE_RGB":
         # RGB Curves -> lo aproximamos como un tinte por canal (ganancia que mejor ajusta la curva).
         # Asi la madera de la lampara y similares salen con el tono que les dio arte.
@@ -492,7 +652,7 @@ def mapeo_de(texs):
     return 1.0, 0.0
 
 
-materiales_ajuste, no_soportados = [], []
+materiales_ajuste, no_soportados, materiales_vidrio = [], [], []
 for nombre_mat, objs in sorted(usados.items()):
     if nombre_mat in productos:
         continue
@@ -505,11 +665,23 @@ for nombre_mat, objs in sorted(usados.items()):
     origen_color = origen(bsdf.inputs["Base Color"])
     if origen_color is not None and origen_color.type == "TEX_IMAGE":
         continue  # el USD lo trae bien
-    a = bsdf.inputs["Alpha"]
-    if a.is_linked and a.links[0].from_node.type == "TEX_IMAGE" and a.links[0].from_socket.name == "Color":
-        # Recorte con una mascara aparte (hojas de la planta): M_IKEA_Ajuste no recorta y perderian la silueta.
-        # (Los cuadros usan el alfa de su propia imagen y siguen por aqui, como antes.)
+    em = bsdf.inputs.get("Emission Strength")
+    if em is not None and (em.is_linked or em.default_value > 0) and (
+            bsdf.inputs["Emission Color"].is_linked or max(list(bsdf.inputs["Emission Color"].default_value)[:3]) > 0):
+        continue  # brilla (focos de las guirnaldas): el USD trae el emisivo; M_IKEA_Ajuste no lo tiene
+    tr = bsdf.inputs.get("Transmission Weight") or bsdf.inputs.get("Transmission")
+    if tr is not None and not tr.is_linked and tr.default_value > 0.5:
+        # Plastico/vidrio transparente (estrellitas de las tiras: el foco va ADENTRO). Con ajuste opaco
+        # tapaba el foco: va a M_IKEA_Vidrio.
+        bc = bsdf.inputs["Base Color"]
+        materiales_vidrio.append(dict(material=nombre_mat, objetos=objs, transmision=float(tr.default_value),
+                                      color=None if bc.is_linked else list(bc.default_value)[:3]))
         continue
+    a = bsdf.inputs["Alpha"]
+    mascara = None
+    if a.is_linked and a.links[0].from_node.type == "TEX_IMAGE" and a.links[0].from_socket.name == "Color":
+        # Recorte con una mascara aparte (hojas de la corona y de la planta): M_IKEA_Ajuste la usa como RecorteTex
+        mascara = a.links[0].from_node
     receta, notas = dict(material=nombre_mat, objetos=objs, brillo=1.0, tinte=[1.0, 1.0, 1.0]), []
     if not seguir_color(bsdf.inputs["Base Color"], receta, notas):
         no_soportados.append("{} ({})".format(nombre_mat, "; ".join(notas)))
@@ -528,14 +700,91 @@ for nombre_mat, objs in sorted(usados.items()):
     # tablas giradas 90 grados y el relieve de la pared estirado (escala 1 en un muro de 9 m).
     texs = [n for n in mat.node_tree.nodes if n.type == "TEX_IMAGE"]
     escala, rot = mapeo_de(texs)
+    receta["recorte_tex"] = archivo_de(mascara.image) if mascara is not None else None
     receta["uv_escala"] = escala
     receta["uv_rot"] = rot
     receta["notas"] = notas
     materiales_ajuste.append(receta)
 
+# --- Materiales que BRILLAN con color plano (focos, tiras LED, estrellas de luz) ---
+# El USD lleva el emisivo, pero Unreal lo importa debil o sin el color. Los mandamos a M_IKEA_Foco
+# (como Emission_001 de la v0003) con su color de Blender. Los que brillan con TEXTURA (flamas) no:
+# siguen como producto, porque su forma sale de la textura.
+def valor_color(sock):
+    """Color fijo de un socket (o de un nodo RGB conectado); None si viene de una textura u otro nodo."""
+    if not sock.is_linked:
+        return list(sock.default_value)[:3]
+    n = sock.links[0].from_node
+    while n.type == "REROUTE":
+        if not n.inputs[0].is_linked:
+            return None
+        n = n.inputs[0].links[0].from_node
+    if n.type == "RGB":
+        return list(n.outputs[0].default_value)[:3]
+    if n.type == "BLACKBODY" and not n.inputs["Temperature"].is_linked:
+        return "K{:.0f}".format(n.inputs["Temperature"].default_value)
+    return None
+
+def info_emision(mat):
+    if not getattr(mat, "node_tree", None):
+        return None
+    for n in mat.node_tree.nodes:
+        if n.type == "BSDF_PRINCIPLED":
+            col, fz = n.inputs["Emission Color"], n.inputs["Emission Strength"]
+        elif n.type == "EMISSION":
+            col, fz = n.inputs["Color"], n.inputs["Strength"]
+        else:
+            continue
+        fuerza = 1.0 if fz.is_linked else float(fz.default_value)
+        if fuerza <= 0:
+            continue
+        c = valor_color(col)
+        if c is None:
+            continue          # emisivo con textura u otra logica: no lo tocamos
+        if not isinstance(c, str) and max(c) <= 0:
+            continue
+        return dict(color=c, fuerza=fuerza, nodo=n.type)
+    return None
+
+materiales_emisivos = []
+for nombre_mat, objs in sorted(usados.items()):
+    m = bpy.data.materials.get(nombre_mat)
+    info = info_emision(m) if m else None
+    if info:
+        info.update(material=nombre_mat, objetos=objs)
+        materiales_emisivos.append(info)
+print("[IKEA] Materiales emisivos (-> M_IKEA_Foco):", [(e["material"], e["color"], round(e["fuerza"], 2)) for e in materiales_emisivos])
+
+# --- Diagnostico: arbol de nodos de los materiales que no se pudieron traducir ---
+def describir_arbol(mat):
+    lineas = ["== " + mat.name]
+    for n in mat.node_tree.nodes:
+        extra = ""
+        if n.type == "TEX_IMAGE" and n.image:
+            extra = " img=" + n.image.name
+        for att in ("blend_type", "data_type"):
+            if hasattr(n, att):
+                extra += " {}={}".format(att, getattr(n, att))
+        fijos = ["{}={}".format(i.name, [round(x, 3) for x in i.default_value][:4] if hasattr(i.default_value, "__len__") else round(i.default_value, 3))
+                 for i in n.inputs if i.enabled and not i.is_linked and hasattr(i, "default_value") and i.type in ("RGBA", "VALUE", "VECTOR")]
+        lineas.append("  [{}] {}{} | {}".format(n.type, n.name, extra, ", ".join(fijos)[:300]))
+    for l in mat.node_tree.links:
+        lineas.append("  {}.{} -> {}.{}".format(l.from_node.name, l.from_socket.name, l.to_node.name, l.to_socket.name))
+    return "\n".join(lineas)
+
+if no_soportados:
+    with open(os.path.splitext(salida)[0] + "_no_traducidos.txt", "w", encoding="utf-8") as fdbg:
+        for x in no_soportados:
+            m = bpy.data.materials.get(x.split(" (")[0])
+            if m and getattr(m, "node_tree", None):
+                fdbg.write(describir_arbol(m) + "\n\n")
+
 ruta_json = os.path.splitext(salida)[0] + "_materiales.json"
 with open(ruta_json, "w", encoding="utf-8") as f:
-    json.dump({"producto": materiales_producto, "ajuste": materiales_ajuste}, f, indent=2, ensure_ascii=False)
+    print("[IKEA] Materiales transparentes (-> M_IKEA_Vidrio):", [m["material"] for m in materiales_vidrio])
+    json.dump({"producto": materiales_producto, "ajuste": materiales_ajuste, "emisivo": materiales_emisivos,
+               "vidrio": materiales_vidrio},
+              f, indent=2, ensure_ascii=False)
 print("[IKEA] Materiales de producto:", len(materiales_producto), "| con ajuste de color:", len(materiales_ajuste), "->", ruta_json)
 print("[IKEA] Sin traducir (van a la tabla manual de Unreal):", no_soportados)
 
@@ -565,6 +814,23 @@ for me in {o.data for o in bpy.data.objects if o.type == "MESH" and o.data is no
             except Exception as e:   # mallas enlazadas desde otra biblioteca no se pueden editar
                 print("[IKEA] No pude quitar UV", me.name, nombre_uv, e)
 print("[IKEA] Mapas UV sobrantes quitados:", quitados)
+
+# --- Nombres de mallas unicos (solo decoracion) ---
+# El USD escribe cada objeto como Xform (nombre del OBJETO) con su malla adentro (nombre de la MALLA).
+# Al convertir curvas, Blender nombra las mallas como otros objetos ("NurbsPath.004" es la malla de la
+# guirnalda dorada Y el objeto de una tira de estrellas). En Unreal ambos quedan "NurbsPath_004_x" y el
+# controlador de la tira agarraba la guirnalda: la tira y la estrella LED nunca se escondian.
+# Prefijo "Malla_" en las mallas: ningun nombre de malla puede chocar con un nombre de objeto.
+if MODO_DECO:
+    n_mallas = 0
+    for o in bpy.data.objects:
+        if o.type == "MESH" and o.data is not None and not o.data.name.startswith("Malla_"):
+            try:
+                o.data.name = "Malla_" + o.name
+                n_mallas += 1
+            except Exception as e:   # mallas enlazadas de otra biblioteca
+                print("[IKEA] No pude renombrar la malla de", o.name, e)
+    print("[IKEA] Mallas renombradas (Malla_<objeto>):", n_mallas)
 
 # --- Exportar (solo pasamos opciones que existan en esta version de Blender) ---
 props = {p.identifier for p in bpy.ops.wm.usd_export.get_rna_type().properties}

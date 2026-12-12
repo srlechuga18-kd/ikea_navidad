@@ -12,13 +12,43 @@ import unreal, os, glob, json, re
 proyecto = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())
 carpeta_deco = os.path.join(proyecto, "Importar", "Deco")
 script_sala = os.path.join(proyecto, "Scripts", "importar_sala.py")
-CLASE_BP = "/Game/IKEA/Blueprints/BP_ObjetoDecorativo.BP_ObjetoDecorativo_C"
+CLASE_BP = "/Game/IKEA/Blueprints/BP_ObjetoDecorativo"   # load_blueprint_class quiere la ruta del asset, sin ".X_C"
 RETRASO_POP_INICIO, RETRASO_POP_PASO, DURACION_POP = 0.3, 0.07, 1.2
 
 actors_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 clase = unreal.EditorAssetLibrary.load_blueprint_class(CLASE_BP)
 if clase is None:
     raise RuntimeError("No encontre " + CLASE_BP)
+
+
+# Adornos opacos con la luz ADENTRO (el muneco es solido): pasan al canal 2 para no tapar su propia luz.
+# El farol NO va aqui: tiene vidrios, su luz sale por ellos y su armazon debe verse iluminado.
+ADORNOS_OPACOS_CON_LUZ = {"SnowMan"}
+# Luces de adornos por COLECCION de arte (los nombres Point.005, Point.006... se repiten entre opciones).
+# (lumens por luz, color sRGB). Base: kit de arte B08/B09, bajados para nuestra exposicion.
+LUCES_POR_COLECCION = {
+    "SnowMan": (7.0, "FFE6BE"),          # O1
+    "Farol": (10.0, "FFE4C7"),           # O1
+    # Velas: pegadas a la pared -> poca potencia y radio corto (una vela real alumbra su rinconcito)
+    "Candelabro_Rojo": (0.6, "FFB46B", 120.0),  # O2: 5 velas, flama ~1900 K
+    "CandleBoot": None,                         # O2: vela de la bota -> sin luz (se veia como luz suelta en el piso)
+}
+LUZ_DEFAULT = (5.0, "FFD8A8")
+ATENUACION_DEFAULT = 450.0
+
+
+def color_hex(h):
+    """'FFB46B' (sRGB, como el color picker) -> LinearColor."""
+    def lin(v):
+        v /= 255.0
+        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+    return unreal.LinearColor(lin(int(h[0:2], 16)), lin(int(h[2:4], 16)), lin(int(h[4:6], 16)), 1.0)
+PIEZAS_DE_VIDRIO = {"cristales"}
+
+
+def nombre_sin_sufijo(txt):
+    """'Malla_Cristales_0' -> 'cristales' (el export pone Malla_ a las mallas)."""
+    return re.sub(r"[^a-z0-9]", "", re.sub(r"_\d+$", "", re.sub(r"^Malla_", "", txt)).lower())
 
 
 def norm(txt):
@@ -56,10 +86,27 @@ for usd_deco in usds:
     comps = {}
     for a in importados:
         for c in a.get_components_by_class(unreal.SceneComponent):
+            # Unreal agrega _0, _1... al nombre del componente ("Empty_010_0"): se quita antes de comparar
+            # (ojo: un objeto llamado "12" llega como "_12": ahi el numero ES el nombre, asi que se registran ambos)
+            comps.setdefault(norm(re.sub(r"_\d+$", "", c.get_name())) or norm(c.get_name()), c)
             comps.setdefault(norm(c.get_name()), c)
 
     def comp_de(nombre_blender):
         return comps.get(norm(nombre_blender))
+
+    # Luces importadas de esta opcion. Unreal les cambia el nombre si ya existe (Point_005 de O1 ->
+    # Point_007 en O2), asi que se buscan por la POSICION que anoto el export (la mas cercana, < 5 cm).
+    luces_libres = [a for a in importados if a.get_components_by_class(unreal.LocalLightComponent)]
+
+    def buscar_luz(nombre_luz, pos):
+        if pos is None:   # json viejo sin posiciones: por nombre
+            return next((a for a in luces_libres if norm(a.get_actor_label()) == norm(nombre_luz)), None)
+        objetivo = unreal.Vector(*pos)
+        mejor = min(luces_libres, key=lambda a: (a.get_actor_location() - objetivo).length(), default=None)
+        if mejor is None or (mejor.get_actor_location() - objetivo).length() > 5.0:
+            return None
+        luces_libres.remove(mejor)
+        return mejor
 
     with unreal.ScopedEditorTransaction("Controladores de decoracion O{}".format(opcion)):
         for a in actors_sub.get_all_level_actors():
@@ -88,6 +135,60 @@ for usd_deco in usds:
             ok &= poner(ctrl, "Raiz", unreal.Name(raiz.get_name()))
             ok &= poner(ctrl, "FinalRaiz", raiz.get_relative_transform())
             ok &= poner(ctrl, "FPS", float(e["fps"]))
+            # Las luces del adorno (farol, muneco) llegan como actores sueltos: se cuelgan de su raiz
+            # para que aparezcan y se escondan junto con el (MostrarElementoDeco propaga a los hijos).
+            if e.get("luces") and e["coleccion"] in ADORNOS_OPACOS_CON_LUZ:
+                # La luz vive DENTRO del adorno (muneco, farol). Para que haga sombra con los muebles sin que
+                # su propio adorno la tape: el adorno pasa al canal 2 y su luz solo usa los canales 0 y 1.
+                # (Un objeto solo bloquea las luces con las que comparte canal. Las ILU_ tienen 0+1+2, asi que
+                # al adorno lo siguen iluminando.)
+                solo2 = unreal.LightingChannels()
+                solo2.set_editor_property("channel0", False)
+                solo2.set_editor_property("channel2", True)
+                n_adorno = 0
+                for p in [raiz] + list(raiz.get_children_components(True)):
+                    if isinstance(p, unreal.PrimitiveComponent):
+                        p.set_editor_property("lighting_channels", solo2)
+                        n_adorno += 1
+                unreal.log("[IKEA] {}: {} piezas del adorno en canal 2".format(e["nombre"], n_adorno))
+            if e.get("luces"):
+                # El vidrio de verdad deja pasar la luz: los cristales no hacen sombra. El resto del farol
+                # (tapa, base, barrotes) si, y queda iluminado por dentro como una linterna real.
+                for p in [raiz] + list(raiz.get_children_components(True)):
+                    if isinstance(p, unreal.PrimitiveComponent) and nombre_sin_sufijo(p.get_name()) in PIEZAS_DE_VIDRIO:
+                        p.set_cast_shadow(False)
+                        unreal.log("[IKEA] {}: {} sin sombra (vidrio)".format(e["nombre"], p.get_name()))
+            for nombre_luz in e.get("luces", []):
+                luz = buscar_luz(nombre_luz, e.get("luces_pos", {}).get(nombre_luz))
+                if luz is not None:
+                    for lc in luz.get_components_by_class(unreal.LocalLightComponent):
+                        canales = unreal.LightingChannels()
+                        canales.set_editor_property("channel0", True)
+                        canales.set_editor_property("channel1", True)
+                        canales.set_editor_property("channel2", False)
+                        lc.set_editor_property("lighting_channels", canales)
+                        lc.set_editor_property("cast_shadows", True)   # los muebles ya no dejan pasar su luz
+                        if e["coleccion"] not in LUCES_POR_COLECCION:
+                            unreal.log_warning("[IKEA] Luz {} de {} sin valor en LUCES_POR_COLECCION: uso {} lm".format(
+                                nombre_luz, e["coleccion"], LUZ_DEFAULT[0]))
+                        conf = LUCES_POR_COLECCION.get(e["coleccion"], LUZ_DEFAULT)
+                        if conf is None:
+                            # Intensidad 0 ademas de ocultarla: al aparecer el adorno se vuelve visible con el
+                            lc.set_editor_property("intensity", 0.0)
+                            lc.set_visibility(False)
+                            unreal.log("[IKEA] Luz {} de {}: apagada por tabla".format(nombre_luz, e["coleccion"]))
+                            continue
+                        lm, hx = conf[0], conf[1]
+                        lc.set_editor_property("attenuation_radius", conf[2] if len(conf) > 2 else ATENUACION_DEFAULT)
+                        lc.set_editor_property("intensity_units", unreal.LightUnits.LUMENS)
+                        lc.set_editor_property("intensity", lm)
+                        lc.set_editor_property("use_temperature", False)
+                        lc.set_light_color(color_hex(hx))
+                    luz.attach_to_component(raiz, unreal.Name("None"), unreal.AttachmentRule.KEEP_WORLD,
+                                            unreal.AttachmentRule.KEEP_WORLD, unreal.AttachmentRule.KEEP_WORLD, False)
+                    unreal.log("[IKEA] Luz {} ({} en Blender) colgada de {}".format(luz.get_actor_label(), nombre_luz, e["nombre"]))
+                else:
+                    unreal.log_warning("[IKEA] {}: no encontre la luz {}".format(e["nombre"], nombre_luz))
             pistas = []
             for an in e["animados"]:
                 c = comp_de(an["objeto"])
@@ -115,6 +216,11 @@ for usd_deco in usds:
                 break
         unreal.log("[IKEA] Decoracion O{}: {} controladores creados ({} con animacion de arte, {} con pop)".format(
             opcion, creados, len(receta["elementos"]) - len(sin_anim), len(sin_anim)))
+        # Luces que ningun adorno reclamo: se apagan (si no, quedan prendidas a 100 lm desde el inicio)
+        for a in luces_libres:
+            for lc in a.get_components_by_class(unreal.LocalLightComponent):
+                lc.set_visibility(False)
+            unreal.log_warning("[IKEA] Luz {} sin adorno: apagada".format(a.get_actor_label()))
         if faltan:
             ejemplo = sorted(comps)[:25]
             unreal.log_warning("[IKEA] Elementos sin componente encontrado: {} | componentes de ejemplo: {}".format(faltan, ejemplo))

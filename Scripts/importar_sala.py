@@ -109,7 +109,18 @@ def importar_textura(ruta, srgb, normal=False):
 # Hojas: modelo de sombreado "Two Sided Foliage" (la luz las atraviesa) -> se ven menos falsas.
 MASTER_ESPECIAL = {
     "PineLeaves_001_mat": "/Game/IKEA/Materials/M_IKEA_Hojas",
+    # Pantalla de la lampara como en el kit de arte: tela con alfa 0.8 y sin emisivo. Es M_IKEA_Ajuste con
+    # opacidad de tramado (dither): deja pasar ~20 % de la luz de ILU_Lampara (y su sombra), como en Blender.
+    "Fabric_mat": "/Game/IKEA/Materials/M_IKEA_Tela",
 }
+MASTER_FOCO = "/Game/IKEA/Materials/M_IKEA_Foco"
+BRILLO_FOCO = {   # material de Blender (+ _mat) -> BrilloFoco, para afinar en la segunda pasada
+    # Focos chiquitos de las guirnaldas: en Blender cada foco ilumina las agujas de alrededor y se ven
+    # muchos; en Unreal un foco de pocos pixeles solo se nota si brilla lo bastante para el bloom.
+    "Emission_002_mat": 80.0,
+}
+# Opacidad de los materiales con master M_IKEA_Tela (alfa del Principled BSDF de Blender)
+OPACIDAD_TELA = {"Fabric_mat": 0.8}
 
 
 def crear_instancia(datos, master):
@@ -168,7 +179,8 @@ MATERIALES_FIJOS = {
     "Glass_mat": "/Game/IKEA/Materials/M_IKEA_Vidrio",                      # puertas del HEMNES
     "Glass04_001_mat": "/Game/IKEA/Materials/M_IKEA_VidrioColor",           # florero de vidrio ambar (Decorative_set_01_007)
     "Material__207_mat": "/Game/IKEA/Materials/M_IKEA_Vidrio",               # Glass.001
-    "Fabric_mat": "/Game/IKEA/Materials/M_IKEA_Pantalla",                   # pantalla de la lampara (brilla)
+    "Cristales_mat": "/Game/IKEA/Materials/M_IKEA_Vidrio",                   # vidrios del farol: deja salir su luz
+    "Emission_001_mat": "/Game/IKEA/Materials/M_IKEA_Foco",                  # focos de las guirnaldas (pino y techo)
 }
 
 
@@ -176,6 +188,11 @@ MATERIALES_FIJOS = {
 PARAMETROS_MANUALES = {
     "Wall_mat": {"FuerzaNormal": 2.5},        # Blender usa 7; en Unreal eso exagera el relieve
     "wood_floor_mat": {"Brillo": 2.5},        # piso miel como en el render de arte
+    # Rojos y verdes mas vivos (en Blender salen con metal/translucido que aqui no tenemos)
+    "Hojas_mat": {"Saturacion": 1.5},                         # planta arriba del mueble
+    "EstrellaPapel_Roja_001_mat": {"Saturacion": 1.5, "Brillo": 0.85},   # estrellas de papel
+    "Baya_mat": {"Saturacion": 1.3, "Brillo": 1.8},           # bayas de la corona
+    "Baya_001_mat": {"Saturacion": 1.3, "Brillo": 1.8},
     # IVAR (cuerpo y puertas): en la referencia es pintura mate; su textura de metal lo hacia brillar raro
     "material_9ab8c613_212f_401b_9726_c356813c82f2_mat": {"UsarMetalRugTex": 0.0, "Metal": 0.0, "Rugosidad": 0.8},
     "material_da4d8530_dd75_4e8e_8848_1aa22517f05b_mat": {"Metal": 0.0, "Rugosidad": 0.8},
@@ -184,7 +201,7 @@ PARAMETROS_MANUALES = {
 COMPONENTES_SIN_SOMBRA = {"Metal", "Glass.001"}   # socket y foco de la lampara: no estorban a la luz del foco
 # La tela de la pantalla SI hace sombra con las demas luces, pero la luz de la lampara la atraviesa.
 # Truco de canales: la tela vive solo en el canal 2; ILU_Lampara NO tiene el canal 2 (no la ve), las demas si.
-COMPONENTES_CANAL_TELA = {"Fabric"}
+COMPONENTES_CANAL_TELA = set()   # ya no: la tela deja pasar la luz por su opacidad (modo del kit)
 # Piezas que NO reciben la luz de ventana (ILU_Ventana usa solo el canal 0; estas usan solo el canal 1).
 # Las demas luces (lampara, rellenos) deben tener los canales 0 y 1 marcados para seguir iluminandolas.
 # Ojo: Unreal le quita el numero final a algunos nombres ("IVAR_505.312.52" llega como "IVAR_505_312")
@@ -285,7 +302,15 @@ def aplicar_materiales_ajuste(ajustes, componentes):
         if mi is None:
             mi = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
                 nombre, DESTINO_AUTO, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
-        mel.set_material_instance_parent(mi, master)
+        especial = MASTER_ESPECIAL.get(datos["material"])
+        if especial and unreal.EditorAssetLibrary.does_asset_exist(especial):
+            mel.set_material_instance_parent(mi, unreal.EditorAssetLibrary.load_asset(especial))
+            if datos["material"] in OPACIDAD_TELA:
+                mel.set_material_instance_scalar_parameter_value(mi, "Opacidad", OPACIDAD_TELA[datos["material"]])
+        else:
+            if especial:
+                unreal.log_warning("[IKEA] No existe {}: {} usa M_IKEA_Ajuste".format(especial, datos["material"]))
+            mel.set_material_instance_parent(mi, master)
         color = importar_textura(datos.get("color"), srgb=True)
         if color:
             mel.set_material_instance_texture_parameter_value(mi, "ColorTex", color)
@@ -295,6 +320,7 @@ def aplicar_materiales_ajuste(ajustes, componentes):
         t = datos.get("tinte") or [1.0, 1.0, 1.0]
         mel.set_material_instance_vector_parameter_value(mi, "Tinte", unreal.LinearColor(t[0], t[1], t[2], 1.0))
         mel.set_material_instance_scalar_parameter_value(mi, "Brillo", float(datos.get("brillo", 1.0)))
+        mel.set_material_instance_scalar_parameter_value(mi, "Saturacion", float(datos.get("saturacion", 1.0)))
         rug = importar_textura(datos.get("rugosidad_tex"), srgb=False)
         if rug:
             mel.set_material_instance_texture_parameter_value(mi, "RugTex", rug)
@@ -303,6 +329,15 @@ def aplicar_materiales_ajuste(ajustes, componentes):
         n = importar_textura(datos.get("normal"), srgb=False, normal=True)
         if n:
             mel.set_material_instance_texture_parameter_value(mi, "NormalTex", n)
+        rec = importar_textura(datos.get("recorte_tex"), srgb=False)
+        if rec:
+            # De lejos Unreal usa versiones reducidas (mipmaps) de la mascara: se vuelven gris y las hojas
+            # "desaparecen" en la camara aunque de cerca se vean. Con Sharpen las hojas conservan su forma.
+            rec.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_SHARPEN5)
+            unreal.EditorAssetLibrary.save_loaded_asset(rec)
+        if rec:
+            mel.set_material_instance_texture_parameter_value(mi, "RecorteTex", rec)
+        mel.set_material_instance_scalar_parameter_value(mi, "UsarRecorte", 1.0 if rec else 0.0)
         # Mapping de Blender: escala de UV, rotacion (en vueltas: 1 = 360 grados) y fuerza del normal
         mel.set_material_instance_scalar_parameter_value(mi, "EscalaUV", float(datos.get("uv_escala", 1.0)))
         mel.set_material_instance_scalar_parameter_value(mi, "RotacionUV", float(datos.get("uv_rot", 0.0)) / (2 * math.pi))
@@ -348,6 +383,79 @@ def aplicar_materiales_producto(nuevos):
             unreal.log_warning("[IKEA] {} no encontro slots para '{}'. Materiales de ejemplo: {}".format(
                 mi.get_name(), datos["material"], ejemplo))
     aplicar_materiales_ajuste(ajustes, componentes)
+    emisivos = [d for d in (receta.get("emisivo", []) if isinstance(receta, dict) else []) if d["material"] not in MATERIALES_FIJOS]
+    aplicar_emisivos(emisivos, componentes)
+    # Plastico/vidrio transparente con Transmission en Blender -> M_IKEA_Plastico (translucido con algo
+    # de opacidad: M_IKEA_Vidrio es tan limpio que la pieza desaparece). Una instancia por material.
+    ruta_plastico = "/Game/IKEA/Materials/M_IKEA_Plastico"
+    plastico = unreal.EditorAssetLibrary.load_asset(ruta_plastico) if unreal.EditorAssetLibrary.does_asset_exist(ruta_plastico) else None
+    if plastico is None and receta.get("vidrio"):
+        unreal.log_warning("[IKEA] Falta M_IKEA_Plastico: corre crear_material_plastico.py (uso M_IKEA_Vidrio)")
+        plastico = unreal.EditorAssetLibrary.load_asset("/Game/IKEA/Materials/M_IKEA_Vidrio")
+    mel = unreal.MaterialEditingLibrary
+    for d in (receta.get("vidrio", []) if isinstance(receta, dict) else []):
+        if d["material"] in MATERIALES_FIJOS or plastico is None:
+            continue
+        destino = plastico
+        if plastico.get_name() == "M_IKEA_Plastico":
+            nombre_mi = "MI_IKEA_" + limpiar(d["material"])   # ojo: "nombre" es global (nombre de la sala)
+            ruta_mi = DESTINO_AUTO + "/" + nombre_mi
+            destino = unreal.EditorAssetLibrary.load_asset(ruta_mi) if unreal.EditorAssetLibrary.does_asset_exist(ruta_mi) else None
+            if destino is None:
+                destino = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+                    nombre_mi, DESTINO_AUTO, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+            mel.set_material_instance_parent(destino, plastico)
+            c = d.get("color") or [1.0, 1.0, 1.0]
+            mel.set_material_instance_vector_parameter_value(destino, "Color", unreal.LinearColor(c[0], c[1], c[2], 1.0))
+            for k_, v_ in PARAMETROS_MANUALES.get(d["material"], {}).items():
+                mel.set_material_instance_scalar_parameter_value(destino, k_, v_)
+            mel.update_material_instance(destino)
+            unreal.EditorAssetLibrary.save_loaded_asset(destino)
+        k = asignar_por_material(componentes, d["material"], destino)
+        unreal.log("[IKEA] Transparente: {} -> {} ({} slots)".format(d["material"], destino.get_name(), k))
+
+
+def kelvin_a_rgb(k):
+    """Aproximacion de color de cuerpo negro (como el nodo Blackbody de Blender), lineal."""
+    t = k / 100.0
+    r = 255.0 if t <= 66 else 329.7 * (t - 60) ** -0.1332
+    g = 99.47 * math.log(t) - 161.12 if t <= 66 else 288.12 * (t - 60) ** -0.0755
+    b = 255.0 if t >= 66 else (0.0 if t <= 19 else 138.52 * math.log(t - 10) - 305.04)
+    srgb = [min(max(x, 0.0), 255.0) / 255.0 for x in (r, g, b)]
+    return [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in srgb]
+
+
+def aplicar_emisivos(emisivos, componentes):
+    """Materiales que brillan con color plano -> instancia de M_IKEA_Foco con el color de Blender.
+    La fuerza se deja pareja (BrilloFoco 25, como los focos de la v0003); se afina en la segunda pasada."""
+    if not emisivos:
+        return
+    master = unreal.EditorAssetLibrary.load_asset(MASTER_FOCO) if unreal.EditorAssetLibrary.does_asset_exist(MASTER_FOCO) else None
+    if master is None:
+        unreal.log_warning("[IKEA] No existe " + MASTER_FOCO)
+        return
+    mel = unreal.MaterialEditingLibrary
+    for datos in emisivos:
+        nombre = "MI_IKEA_" + limpiar(datos["material"])
+        ruta = DESTINO_AUTO + "/" + nombre
+        mi = unreal.EditorAssetLibrary.load_asset(ruta) if unreal.EditorAssetLibrary.does_asset_exist(ruta) else None
+        if mi is None:
+            mi = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+                nombre, DESTINO_AUTO, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+        mel.set_material_instance_parent(mi, master)
+        c = datos["color"]
+        c = kelvin_a_rgb(float(c[1:])) if isinstance(c, str) else c
+        m = max(c) or 1.0
+        mel.set_material_instance_vector_parameter_value(mi, "ColorFoco", unreal.LinearColor(c[0] / m, c[1] / m, c[2] / m, 1.0))
+        # Referencia: focos de guirnalda = fuerza 10 en Blender -> BrilloFoco 25 (ya calibrado).
+        # Raiz cuadrada para no pasar de 500 a 1250: los focos chiquitos de 500 necesitan mas, no 50x.
+        brillo = BRILLO_FOCO.get(datos["material"], min(max(25.0 * math.sqrt(datos["fuerza"] / 10.0), 10.0), 200.0))
+        mel.set_material_instance_scalar_parameter_value(mi, "BrilloFoco", brillo)
+        mel.update_material_instance(mi)
+        unreal.EditorAssetLibrary.save_loaded_asset(mi)
+        k = asignar_por_material(componentes, datos["material"], mi)
+        unreal.log("[IKEA] Emisivo: {} (Blender fuerza {:.1f}, BrilloFoco {:.0f}) -> {} slots{}".format(
+            nombre, datos["fuerza"], brillo, k, "" if k else " (ya asignado por otra receta o sin uso en las mallas)"))
 
 
 with unreal.ScopedEditorTransaction("Importar sala " + nombre):
@@ -463,6 +571,29 @@ with unreal.ScopedEditorTransaction("Importar sala " + nombre):
                 c.set_visibility(False)
                 apagadas.append(a.get_actor_label())
     unreal.log("[IKEA] Luces de Blender apagadas ({}): {}".format(len(apagadas), apagadas))
+    if IKEA_PARAMS and IKEA_PARAMS.get("conservar_luces"):
+        # Luces de los adornos (muneco, farol...): USD trae la potencia de Blender en unidades que en
+        # Unreal salen casi apagadas. Valores del kit de iluminacion de arte (B08/B09), en lumens.
+        # Lumens y color del kit (B08/B09) bajados: 114/57 lm reventaban el IVAR con un flash blanco.
+        LUMENS_DECO = {"point005": 7.0, "point006": 10.0}    # Point.005 = SnowMan, Point.006 = Farol
+        COLOR_DECO = {"point005": unreal.LinearColor(1.0, 0.79, 0.52, 1.0),   # FFE6BE
+                      "point006": unreal.LinearColor(1.0, 0.78, 0.56, 1.0)}   # FFE4C7
+        for a in nuevos:
+            for c in a.get_components_by_class(unreal.LocalLightComponent):
+                clave = re.sub(r"[^a-z0-9]", "", a.get_actor_label().lower())
+                try:
+                    c.set_editor_property("intensity_units", unreal.LightUnits.LUMENS)
+                    c.set_editor_property("intensity", LUMENS_DECO.get(clave, 100.0))
+                    c.set_editor_property("attenuation_radius", 450.0)
+                    c.set_editor_property("source_radius", 3.0)
+                    c.set_editor_property("use_temperature", False)
+                    c.set_light_color(COLOR_DECO.get(clave, unreal.LinearColor(1.0, 0.8, 0.6, 1.0)))
+                    # Con sombra (como en el kit). Que el propio adorno no la tape lo resuelve
+                    # importar_decoracion.py con canales de luz.
+                    c.set_editor_property("cast_shadows", True)
+                except Exception as e:
+                    unreal.log_warning("[IKEA] Luz {}: {}".format(a.get_actor_label(), e))
+                unreal.log("[IKEA] Luz de adorno {}: {} lm".format(a.get_actor_label(), LUMENS_DECO.get(clave, 100.0)))
 
     # Nanite en todas las mallas importadas: aguanta millones de poligonos (pino, plantas)
     # y reduce la memoria de ray tracing (usa una version simplificada para RT).
@@ -476,6 +607,19 @@ with unreal.ScopedEditorTransaction("Importar sala " + nombre):
                 asset.set_editor_property("nanite_settings", nanite)
                 activadas += 1
     unreal.log("[IKEA] Nanite activado en {} mallas.".format(activadas))
+
+    # La decoracion se anima en vivo (aparece, se mueve): sus componentes tienen que ser Movable.
+    # Los muebles de la sala se quedan Static (mas baratos y su luz es mejor).
+    if IKEA_PARAMS and IKEA_PARAMS.get("conservar_luces"):
+        k = 0
+        for a in nuevos:
+            for c in a.get_components_by_class(unreal.SceneComponent):
+                try:
+                    c.set_mobility(unreal.ComponentMobility.MOVABLE)
+                    k += 1
+                except Exception:
+                    pass
+        unreal.log("[IKEA] Decoracion: {} componentes en Movable.".format(k))
 
     # 5. Materiales de producto IKEA (los que el USD no trae completos)
     aplicar_materiales_producto(nuevos)
