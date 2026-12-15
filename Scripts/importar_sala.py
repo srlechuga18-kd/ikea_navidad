@@ -200,11 +200,14 @@ MATERIALES_FIJOS = {
 
 
 # Ajustes finos que sobreviven a los reimports: material de Blender (+ _mat) -> {parametro: valor}
+# valor = numero (parametro escalar) o (r, g, b) (parametro de color). Se aplican AL FINAL del import.
 PARAMETROS_MANUALES = {
     "Wall_mat": {"FuerzaNormal": 2.5},        # Blender usa 7; en Unreal eso exagera el relieve
     "wood_floor_mat": {"Brillo": 2.5},        # piso miel como en el render de arte
-    # Pantalla de la lampara: con el rig final (ILU_Lampara 800 lm adentro) la tela transmitia de mas y se quemaba
-    "Fabric_mat": {"Transmision": 0.3},
+    # Pantalla de la lampara (15 dic, ajustado a mano por Alex y fijado aqui; ver Scripts/reportes/tela_estado_final_15dic.txt).
+    # UsarColorTex 0.8 = 80 % textura de tela + 20 % ColorBase. UsarRugTex 1 usa la rugosidad por default del master.
+    "Fabric_mat": {"Transmision": 0.3, "UsarColorTex": 0.8, "UsarRugTex": 1.0, "Brillo": 0.7, "Saturacion": 1.0,
+                   "ColorBase": (1.0, 0.86824, 0.554018), "Tinte": (0.635417, 0.544131, 0.373428)},
     # Rojos y verdes mas vivos (en Blender salen con metal/translucido que aqui no tenemos)
     "Hojas_mat": {"Saturacion": 1.5},                         # planta arriba del mueble
     "EstrellaPapel_Roja_001_mat": {"Saturacion": 1.5, "Brillo": 0.85},   # estrellas de papel
@@ -239,7 +242,10 @@ def aplicar_parametros_manuales():
             continue
         mi = unreal.EditorAssetLibrary.load_asset(ruta)
         for nombre_param, valor in params.items():
-            mel.set_material_instance_scalar_parameter_value(mi, nombre_param, float(valor))
+            if isinstance(valor, (tuple, list)):     # color (r, g, b): parametro vectorial
+                mel.set_material_instance_vector_parameter_value(mi, nombre_param, unreal.LinearColor(valor[0], valor[1], valor[2], 1.0))
+            else:
+                mel.set_material_instance_scalar_parameter_value(mi, nombre_param, float(valor))
         mel.update_material_instance(mi)
         unreal.EditorAssetLibrary.save_loaded_asset(mi)
         unreal.log("[IKEA] Parametros manuales en {}: {}".format(mi.get_name(), params))

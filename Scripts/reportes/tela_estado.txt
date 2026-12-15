@@ -1,0 +1,127 @@
+===== M_IKEA_Tela =====
+material_domain=<MaterialDomain.MD_SURFACE: 0>, blend_mode=<BlendMode.BLEND_MASKED: 1>, shading_model=<MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE: 6>, two_sided=True, opacity_mask_clip_value=0.15000000596046448, dithered_lod_transition=False, use_material_attributes=False, cast_dynamic_shadow_as_masked=False, translucency_lighting_mode=<TranslucencyLightingMode.TLM_VOLUMETRIC_NON_DIRECTIONAL: 0>, tangent_space_normal=True, fully_rough=False, use_emissive_for_dynamic_area_lighting=False, screen_space_reflections=False, contact_shadows=False, subsurface_profile=None, is_thin_surface=False, allow_negative_emissive_color=False, translucency_pass=<MaterialTranslucencyPass.MTP_AFTER_DOF: 1>, enable_responsive_aa=False
+(leyendo MP_BASE_COLOR)
+SALIDA MP_BASE_COLOR
+  MaterialExpressionLinearInterpolate_3 [MaterialExpressionLinearInterpolate] const_a=0.0, const_b=1.0
+    <entrada 0>
+      MaterialExpressionDotProduct_0 [MaterialExpressionDotProduct] 
+        <entrada 0>
+          MaterialExpressionMultiply_1 [MaterialExpressionMultiply] const_a=0.0, const_b=1.0
+            <entrada 0>
+              MaterialExpressionMultiply_0 [MaterialExpressionMultiply] const_a=0.0, const_b=1.0
+                <entrada 0>
+                  MaterialExpressionVectorParameter_1 [MaterialExpressionVectorParameter] parameter_name=Tinte, default_value=<Struct 'LinearColor' (0x5737a69c52c) {r: 1.000000, g: 1.000000, b: 1.000000, a: 0.000000}>, group=None, sort_priority=32
+                <entrada 1>
+                  MaterialExpressionLinearInterpolate_0 [MaterialExpressionLinearInterpolate] const_a=0.0, const_b=1.0
+                    <entrada 0>
+                      MaterialExpressionVectorParameter_0 [MaterialExpressionVectorParameter] parameter_name=ColorBase, default_value=<Struct 'LinearColor' (0x5737a69c3ec) {r: 1.000000, g: 1.000000, b: 1.000000, a: 0.000000}>, group=None, sort_priority=32
+                    <entrada 1>
+                      MaterialExpressionTextureSampleParameter2D_0 [MaterialExpressionTextureSampleParameter2D] parameter_name=ColorTex, texture=<Object '/Engine/EngineResources/DefaultTexture.DefaultTexture' (0x57342242400) Class 'Texture2D'>, group=None, sort_priority=32, sampler_type=<MaterialSamplerType.SAMPLERTYPE_COLOR: 0>
+                        <entrada 0>
+                          MaterialExpressionMaterialFunctionCall_0 [MaterialExpressionMaterialFunctionCall] 
+                            <entrada 0>
+                              MaterialExpressionMultiply_2 [MaterialExpressionMultiply] const_a=0.0, const_b=1.0
+                                <entrada 0>
+                                  MaterialExpressionTextureCoordinate_0 [MaterialExpressionTextureCoordinate] coordinate_index=0, u_tiling=1.0, v_tiling=1.0
+                                <entrada 1>
+                                  MaterialExpressionScalarParameter_0 [MaterialExpressionScalarParameter] parameter_name=EscalaUV, default_value=1.0, group=None, sort_priority=32, slider_min=0.0, slider_max=0.0
+                            <entrada 1>
+                              MaterialExpressionConstant2Vector_0 [MaterialExpressionConstant2Vector] r=0.5
+                            <entrada 2>
+                              MaterialExpressionScalarParameter_5 [MaterialExpressionScalarParameter] parameter_name=RotacionUV, default_value=0.0, group=None, sort_priority=32, slider_min=0.0, slider_max=0.0
+                    <entrada 2>
+                      MaterialExpressionScalarParameter_1 [MaterialExpressionScalarParameter] parameter_name=UsarColorTex, default_value=1.0, group=None, sort_priority=32, slider_min=0.0, slider_max=0.0
+            <entrada 1>
+              MaterialExpressionScalarParameter_2 [MaterialExpressionScalarParameter] parameter_name=Brillo, default_value=1.0, group=None, sort_priority=32, slider_min=0.0, slider_max=0.0
+        <entrada 1>
+          MaterialExpressionConstant3Vector_0 [MaterialExpressionConstant3Vector] constant=<Struct 'LinearColor' (0x5737a4c2e40) {r: 0.300000, g: 0.590000, b: 0.110000, a: 0.000000}>
+    <entrada 1>
+      -> (ver MaterialExpressionMultiply_1)
+    <entrada 2>
+      MaterialExpressionScalarParameter_8 [MaterialExpressionScalarParameter] parameter_name=Saturacion, default_value=1.0, group=None, sort_priority=32, slider_min=0.0, slider_max=0.0
+(leyendo MP_METALLIC)
+(leyendo MP_SPECULAR)
+(leyendo MP_ROUGHNESS)
+SALIDA MP_ROUGHNESS
+  MaterialExpressionLinearInterpolate_1 [MaterialExpressionLinearInterpolate] const_a=0.0, const_b=1.0
+    <entrada 0>
+      MaterialExpressionScalarParameter_4 [MaterialExpressionScalarParameter] parameter_name=Rugosidad, default_value=0.6000000238418579, group=None, sort_priority=32, slider_min=0.0, slider_max=0.0
+    <entrada 1>
+      MaterialExpressionTextureSampleParameter2D_1 [MaterialExpressionTextureSampleParameter2D] parameter_name=RugTex, texture=<Object '/Game/IKEA/Materials/Auto/Texturas/T_Metalness_0.T_Metalness_0' (0x5737a5b4800) Class 'Texture2D'>, group=None, sort_priority=32, sampler_type=<MaterialSamplerType.SAMPLERTYPE_MASKS: 4>
+        <entrada 0>
+          -> (ver MaterialExpressionMaterialFunctionCall_0)
+    <entrada 2>
+      MaterialExpressionScalarParameter_3 [MaterialExpressionScalarParameter] parameter_name=UsarRugTex, default_value=0.0, group=None, sort_priority=32, slider_min=0.0, slider_max=0.0
+(leyendo MP_EMISSIVE_COLOR)
+(leyendo MP_OPACITY)
+(leyendo MP_OPACITY_MASK)
+SALIDA MP_OPACITY_MASK
+  MaterialExpressionShadowReplace_0 [MaterialExpressionShadowReplace] 
+    <entrada 0>
+      MaterialExpressionConstant_0 [MaterialExpressionConstant] r=1.0
+    <entrada 1>
+      MaterialExpressionMultiply_4 [MaterialExpressionMultiply] const_a=0.0, const_b=1.0
+        <entrada 0>
+          MaterialExpressionLinearInterpolate_2 [MaterialExpressionLinearInterpolate] const_a=1.0, const_b=1.0
+            <entrada 1>
+              MaterialExpressionTextureSampleParameter2D_3 [MaterialExpressionTextureSampleParameter2D] parameter_name=RecorteTex, texture=<Object '/Game/IKEA/Materials/Auto/Texturas/T_Metalness_0.T_Metalness_0' (0x5737a5b4800) Class 'Texture2D'>, group=None, sort_priority=32, sampler_type=<MaterialSamplerType.SAMPLERTYPE_MASKS: 4>
+                <entrada 0>
+                  -> (ver MaterialExpressionMaterialFunctionCall_0)
+            <entrada 2>
+              MaterialExpressionScalarParameter_7 [MaterialExpressionScalarParameter] parameter_name=UsarRecorte, default_value=0.0, group=None, sort_priority=32, slider_min=0.0, slider_max=0.0
+        <entrada 1>
+          MaterialExpressionCustom_0 [MaterialExpressionCustom] code=float2 p = floor(Parameters.SvPosition.xy) + View.StateFrameIndexMod8 * 5.588238; | float n = frac(52.9829189 * frac(dot(p, float2(0.06711056, 0.00583715)))); | return Opacidad > n ? 1.0 : 0.0;, description=Tramado de opacidad, output_type=<CustomMaterialOutputType.CMOT_FLOAT1: 0>
+            <entrada 0>
+              MaterialExpressionScalarParameter_9 [MaterialExpressionScalarParameter] parameter_name=Opacidad, default_value=1.0, group=None, sort_priority=32, slider_min=0.0, slider_max=0.0
+(leyendo MP_NORMAL)
+SALIDA MP_NORMAL
+  MaterialExpressionNormalize_0 [MaterialExpressionNormalize] 
+    <entrada 0>
+      MaterialExpressionAppendVector_0 [MaterialExpressionAppendVector] 
+        <entrada 0>
+          MaterialExpressionMultiply_3 [MaterialExpressionMultiply] const_a=0.0, const_b=1.0
+            <entrada 0>
+              MaterialExpressionComponentMask_0 [MaterialExpressionComponentMask] r=True
+                <entrada 0>
+                  MaterialExpressionTextureSampleParameter2D_2 [MaterialExpressionTextureSampleParameter2D] parameter_name=NormalTex, texture=<Object '/Engine/EngineMaterials/FlatNormal.FlatNormal' (0x5737a6b0000) Class 'Texture2D'>, group=None, sort_priority=32, sampler_type=<MaterialSamplerType.SAMPLERTYPE_NORMAL: 3>
+                    <entrada 0>
+                      -> (ver MaterialExpressionMaterialFunctionCall_0)
+            <entrada 1>
+              MaterialExpressionScalarParameter_6 [MaterialExpressionScalarParameter] parameter_name=FuerzaNormal, default_value=1.0, group=None, sort_priority=32, slider_min=0.0, slider_max=0.0
+        <entrada 1>
+          MaterialExpressionComponentMask_1 [MaterialExpressionComponentMask] r=False
+            <entrada 0>
+              -> (ver MaterialExpressionTextureSampleParameter2D_2)
+(leyendo MP_SUBSURFACE_COLOR)
+SALIDA MP_SUBSURFACE_COLOR
+  MaterialExpressionMultiply_5 [MaterialExpressionMultiply] const_a=0.0, const_b=1.0
+    <entrada 0>
+      -> (ver MaterialExpressionLinearInterpolate_3)
+    <entrada 1>
+      MaterialExpressionScalarParameter_10 [MaterialExpressionScalarParameter] parameter_name=Transmision, default_value=1.0, group=None, sort_priority=32, slider_min=0.0, slider_max=0.0
+(leyendo MP_AMBIENT_OCCLUSION)
+
+===== /Game/IKEA/Materials/Auto/MI_IKEA_Fabric_mat =====
+padre=/Game/IKEA/Materials/M_IKEA_Tela.M_IKEA_Tela
+escalar Transmision = 0.30000001192092896
+escalar Rugosidad = 0.5527864098548889
+escalar UsarRugTex = 1.0
+escalar UsarColorTex = 0.800000011920929
+escalar Brillo = 0.699999988079071
+escalar EscalaUV = 1.0
+escalar RotacionUV = 0.0
+escalar FuerzaNormal = 1.0
+escalar UsarRecorte = 0.0
+escalar Saturacion = 1.0
+escalar Opacidad = 0.800000011920929
+vector ColorBase = <Struct 'LinearColor' (0x4468aa9a0) {r: 1.000000, g: 0.868240, b: 0.554018, a: 1.000000}>
+vector Tinte = <Struct 'LinearColor' (0x4468aa9a0) {r: 0.635417, g: 0.544131, b: 0.373428, a: 1.000000}>
+textura NormalTex = /Game/IKEA/Materials/Auto/Texturas/T_Map__81.T_Map__81
+textura ColorTex = /Game/IKEA/Materials/Auto/Texturas/T_Map__83.T_Map__83
+textura RugTex = /Game/IKEA/Materials/Auto/Texturas/T_Metalness_0.T_Metalness_0
+textura RecorteTex = /Game/IKEA/Materials/Auto/Texturas/T_Metalness_0.T_Metalness_0
+SOBREESCRITOS scalar_parameter_values: [('Brillo', 0.699999988079071), ('EscalaUV', 1.0), ('FuerzaNormal', 1.0), ('Opacidad', 0.800000011920929), ('RotacionUV', 0.0), ('Rugosidad', 0.5527864098548889), ('Saturacion', 1.0), ('Transmision', 0.30000001192092896), ('UsarColorTex', 0.800000011920929), ('UsarRecorte', 0.0), ('UsarRugTex', 1.0), ('RefractionDepthBias', 0.0)]
+SOBREESCRITOS vector_parameter_values: [('ColorBase', <Struct 'LinearColor' (0x573a61033e0) {r: 1.000000, g: 0.868240, b: 0.554018, a: 1.000000}>), ('Tinte', <Struct 'LinearColor' (0x573a6106f60) {r: 0.635417, g: 0.544131, b: 0.373428, a: 1.000000}>)]
+SOBREESCRITOS texture_parameter_values: [('ColorTex', <Object '/Game/IKEA/Materials/Auto/Texturas/T_Map__83.T_Map__83' (0x5737a59e400) Class 'Texture2D'>), ('NormalTex', <Object '/Game/IKEA/Materials/Auto/Texturas/T_Map__81.T_Map__81' (0x5737a59de00) Class 'Texture2D'>)]
+BASE OVERRIDES: override_blend_mode=False, blend_mode=<BlendMode.BLEND_MASKED: 1>, override_shading_model=False, shading_model=<MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE: 6>, override_two_sided=False, two_sided=True, override_opacity_mask_clip_value=False, opacity_mask_clip_value=0.15000000596046448, override_cast_dynamic_shadow_as_masked=False, cast_dynamic_shadow_as_masked=False, override_dithered_lod_transition=False, dithered_lod_transition=False, is_thin_surface=False
+===== FIN =====
