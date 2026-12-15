@@ -31,12 +31,12 @@ ADORNOS_TRANSLUCIDOS_CON_LUZ = {"SnowMan", "EstrellasVerde"}
 # Luces de adornos por COLECCION de arte (los nombres Point.005, Point.006... se repiten entre opciones).
 # (lumens por luz, color sRGB). Base: kit de arte B08/B09, bajados para nuestra exposicion.
 LUCES_POR_COLECCION = {
-    "SnowMan": (7.0, "FFE6BE"),          # O1
+    "SnowMan": (2.0, "FFE6BE"),          # O1 (14 dic: /3.5, con el rig final la exposicion subio 2 pasos)
     "Farol": (10.0, "FFE4C7"),           # O1
     # Velas: pegadas a la pared -> poca potencia y radio corto (una vela real alumbra su rinconcito)
     "Candelabro_Rojo": (0.6, "FFB46B", 120.0),  # O2: 5 velas, flama ~1900 K
     "Candle wide": (1.5, "FFB46B", 150.0),      # O3: vela ancha con portavelas
-    "EstrellasVerde": (1.0, "FFE9B0", 220.0),    # O3: estrellas verdes con luz adentro (BFx): halo en la pared
+    "EstrellasVerde": (0.3, "FFE9B0", 220.0),    # O3: estrellas verdes con luz adentro (BFx): halo en la pared
     "CandleBoot": None,                         # O2: vela de la bota -> sin luz (se veia como luz suelta en el piso)
 }
 LUZ_DEFAULT = (5.0, "FFD8A8")
@@ -157,6 +157,13 @@ for usd_deco in usds:
                         p.set_editor_property("lighting_channels", solo2)
                         n_adorno += 1
                 unreal.log("[IKEA] {}: {} piezas del adorno en canal 2".format(e["nombre"], n_adorno))
+            if e["coleccion"] == "Corona":
+                # B07 del kit (canal 1) ilumina solo la corona: la corona vive en los canales 0 y 1
+                lc01 = unreal.LightingChannels()
+                lc01.set_editor_property("channel1", True)
+                for p in [raiz] + list(raiz.get_children_components(True)):
+                    if isinstance(p, unreal.PrimitiveComponent):
+                        p.set_editor_property("lighting_channels", lc01)
             if e.get("luces") and e["coleccion"] in ADORNOS_TRANSLUCIDOS_CON_LUZ:
                 n_tr = 0
                 for p in [raiz] + list(raiz.get_children_components(True)):

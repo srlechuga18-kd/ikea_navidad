@@ -203,6 +203,8 @@ MATERIALES_FIJOS = {
 PARAMETROS_MANUALES = {
     "Wall_mat": {"FuerzaNormal": 2.5},        # Blender usa 7; en Unreal eso exagera el relieve
     "wood_floor_mat": {"Brillo": 2.5},        # piso miel como en el render de arte
+    # Pantalla de la lampara: con el rig final (ILU_Lampara 800 lm adentro) la tela transmitia de mas y se quemaba
+    "Fabric_mat": {"Transmision": 0.3},
     # Rojos y verdes mas vivos (en Blender salen con metal/translucido que aqui no tenemos)
     "Hojas_mat": {"Saturacion": 1.5},                         # planta arriba del mueble
     "EstrellaPapel_Roja_001_mat": {"Saturacion": 1.5, "Brillo": 0.85},   # estrellas de papel
