@@ -39,6 +39,45 @@ LUCES_POR_COLECCION = {
     "EstrellasVerde": (0.3, "FFE9B0", 220.0),    # O3: estrellas verdes con luz adentro (BFx): halo en la pared
     "CandleBoot": None,                         # O2: vela de la bota -> sin luz (se veia como luz suelta en el piso)
 }
+# 15 dic: grupos (pregunta, opcion) cuya animacion de arte arranca con mucho tiempo quieto al inicio.
+# Se recorta ese inicio (todos los adornos del grupo por igual, asi se respeta el escalonado del arte),
+# dejando MARGEN_INICIO cuadros antes del primer movimiento. Medido: P2O1 2.33 s, P2O3 1.75 s, P1O2 1.0 s.
+RECORTAR_INICIO = {(1, 2), (2, 1), (2, 3)}
+MARGEN_INICIO = 2   # cuadros (a 24 fps = 0.08 s)
+
+
+def recortar_inicio(receta, opcion):
+    def primer_mov(cs):
+        for i, c in enumerate(cs):
+            if any(abs(x - y) > 1e-3 for x, y in zip(c, cs[0])):
+                return max(i - 1, 0)
+        return None
+
+    def primer_rev(cs):
+        for i, c in enumerate(cs):
+            if c[0] < 1e5 and c[1] >= c[0]:
+                return i
+        return None
+
+    for (preg, opc) in RECORTAR_INICIO:
+        if opc != opcion:
+            continue
+        elems = [e for e in receta["elementos"] if e.get("pregunta") == preg]
+        inicios = [f for e in elems for f in
+                   [primer_mov(a["cuadros"]) for a in e["animados"]] + [primer_rev(r["cuadros"]) for r in e.get("revelado", [])]
+                   if f is not None]
+        if not inicios:
+            continue
+        n = max(min(inicios) - MARGEN_INICIO, 0)
+        if n == 0:
+            continue
+        for e in elems:
+            for pista in e["animados"] + e.get("revelado", []):
+                pista["cuadros"] = pista["cuadros"][n:] or pista["cuadros"][-1:]
+            e["duracion"] = max(float(e["duracion"]) - n / float(e.get("fps", 24.0)), 0.0)
+        unreal.log("[IKEA] P{} O{}: recorte {} cuadros de inicio quieto ({:.2f} s antes)".format(preg, opcion, n, n / 24.0))
+
+
 LUZ_DEFAULT = (5.0, "FFD8A8")
 ATENUACION_DEFAULT = 450.0
 
@@ -104,6 +143,7 @@ for usd_deco in usds:
     etiqueta = "DecoImportada_O{}".format(opcion)
     etiqueta_ctrl = unreal.Name("DecoControl_O{}".format(opcion))
     receta = json.load(open(os.path.join(carpeta_deco, base + "_decoracion.json"), encoding="utf-8"))
+    recortar_inicio(receta, opcion)
 
     # 1) Importar con el mismo pipeline que la sala (borra la importacion anterior de esta opcion)
     IKEA_PARAMS = dict(usd=usd_deco, destino="/Game/IKEA/Decoracion/" + base, etiqueta=etiqueta,
