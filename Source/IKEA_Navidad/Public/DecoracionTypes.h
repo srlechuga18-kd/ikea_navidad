@@ -64,4 +64,16 @@ struct FPistaAnimacion
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Decoracion")
 	TArray<FTransform> Cuadros;
+
+	/**
+	 * Guirnaldas que "se enrollan" (15 dic): en vez de moverse, se REVELAN por altura.
+	 * Por cuadro: X = RevMin, Y = RevMax (cm, altura relativa al origen del objeto). Si X > Y no se ve nada.
+	 * Se aplica a los parametros RevMin/RevMax/RevDir de sus materiales (agregar_revelado.py).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Decoracion")
+	TArray<FVector2D> Revelado;
+
+	/** "Arriba" del mundo en el espacio local del objeto (lo calcula el exportador). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Decoracion")
+	FVector RevDir = FVector(0.f, 0.f, 1.f);
 };

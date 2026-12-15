@@ -176,7 +176,9 @@ def asignar_por_material(componentes, material_blender, nuevo):
     prim = re.sub(r"[^A-Za-z0-9_]", "_", material_blender)
     if prim[:1].isdigit():
         prim = "_" + prim
-    patron = re.compile(r"^MI_" + re.escape(prim) + r"(_\d+)?(_TwoSided)?(_\d+)?$")
+    # Sufijos que agrega el importador USD, en cualquier orden: _N, _TwoSided, _Translucent, _Masked...
+    # (15 dic: el plastico de las estrellitas llegaba como "..._Translucent" y no se encontraba: 0 slots)
+    patron = re.compile(r"^MI_" + re.escape(prim) + r"(_(\d+|TwoSided|Translucent|Masked|Opaque|Additive|VT))*$")
     asignados = 0
     for c in componentes:
         for i in range(c.get_num_materials()):
@@ -184,6 +186,12 @@ def asignar_por_material(componentes, material_blender, nuevo):
             if actual is not None and patron.match(actual.get_name()):
                 c.set_material(i, nuevo)
                 asignados += 1
+    if asignados == 0:
+        # Diagnostico: que nombres tienen los materiales que parecen de este (para ajustar el patron)
+        parecidos = sorted({c.get_material(i).get_name() for c in componentes for i in range(c.get_num_materials())
+                            if c.get_material(i) is not None and prim.lower()[:12] in c.get_material(i).get_name().lower()})
+        if parecidos:
+            unreal.log_warning("[IKEA] {}: 0 slots; materiales parecidos en las mallas: {}".format(material_blender, parecidos))
     return asignados
 
 
@@ -442,6 +450,24 @@ def aplicar_materiales_producto(nuevos):
             mel.update_material_instance(mat_plastico)
             unreal.EditorAssetLibrary.save_loaded_asset(mat_plastico)
         k = asignar_por_material(componentes, d["material"], mat_plastico)
+        if k == 0:
+            # Vidrios sin Principled (Glass BSDF, p. ej. Plastic_Transparent de las estrellitas de la opcion 2):
+            # el importador USD no sabe leerlos y les pone el generico "MI_DisplayColor..." -> no hay nombre que
+            # buscar. Se busca la malla de los objetos que lo usan (dato del exportador) y su slot generico.
+            objetivos = {normalizar(o) for o in d.get("objetos", [])}
+            for c in componentes:
+                base = normalizar(re.sub(r"_\d+$", "", c.get_name()))
+                if base.startswith("malla"):
+                    base = base[len("malla"):]
+                if base not in objetivos:
+                    continue
+                for i in range(c.get_num_materials()):
+                    actual = c.get_material(i)
+                    if actual is not None and actual.get_name().startswith("MI_DisplayColor"):
+                        c.set_material(i, mat_plastico)
+                        k += 1
+            if k:
+                unreal.log("[IKEA] Transparente: {} asignado por objeto (el USD lo trajo como DisplayColor)".format(d["material"]))
         unreal.log("[IKEA] Transparente: {} -> {} ({} slots)".format(d["material"], mat_plastico.get_name(), k))
 
 

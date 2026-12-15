@@ -52,6 +52,29 @@ def color_hex(h):
 PIEZAS_DE_VIDRIO = {"cristales"}
 
 
+def canal_revelado(comp):
+    """Canal UV con la posicion a lo largo de la guirnalda (el exportador lo llama 'st1': siempre el SEGUNDO UV).
+    OJO: NO leer los UVs de la malla desde Python (get_static_mesh_description / get_vertex_instance_uv): pedir un
+    canal que no existe cierra el editor (15 dic). Solo se CUENTAN los canales."""
+    mallas = [comp] + list(comp.get_children_components(True))
+    for m in mallas:
+        sm = m.get_editor_property("static_mesh") if isinstance(m, unreal.StaticMeshComponent) else None
+        if sm is None:
+            continue
+        try:
+            n = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem).get_num_uv_channels(sm, 0)
+        except Exception as e:
+            unreal.log_warning("[IKEA] {}: no pude contar los UVs ({}); uso el canal 1".format(comp.get_name(), e))
+            return 1
+        if n >= 2:
+            unreal.log("[IKEA] {}: revelado en el canal UV 1 ({} canales en la malla {})".format(comp.get_name(), n, sm.get_name()))
+            return 1
+        unreal.log_warning("[IKEA] {}: la malla {} llego con {} canal(es) UV: Unreal no trajo el canal de revelado".format(
+            comp.get_name(), sm.get_name(), n))
+        return 0
+    return 0
+
+
 def nombre_sin_sufijo(txt):
     """'Malla_Cristales_0' -> 'cristales' (el export pone Malla_ a las mallas)."""
     return re.sub(r"[^a-z0-9]", "", re.sub(r"_\d+$", "", re.sub(r"^Malla_", "", txt)).lower())
@@ -119,7 +142,7 @@ for usd_deco in usds:
             if etiqueta_ctrl in a.tags:
                 actors_sub.destroy_actor(a)
 
-        sin_anim = [e for e in receta["elementos"] if not e["animados"]]
+        sin_anim = [e for e in receta["elementos"] if not e["animados"] and not e.get("revelado")]
         # escalonado del "pop": de arriba hacia abajo
         orden_pop = {e["nombre"]: i for i, e in enumerate(sorted(sin_anim, key=lambda e: -e["centro"][2]))}
         creados, faltan = 0, []
@@ -224,6 +247,21 @@ for usd_deco in usds:
                     cuadros.append(unreal.Transform(unreal.Vector(q[0], q[1], q[2]), rot, unreal.Vector(q[7], q[8], q[9])))
                 p.set_editor_property("cuadros", cuadros)
                 pistas.append(p)
+            # Guirnaldas que se enrollan (15 dic): pista de REVELADO por altura (RevMin/RevMax de sus
+            # materiales, ver agregar_revelado.py) en vez de movimiento
+            for rv in e.get("revelado", []):
+                c = comp_de(rv["objeto"])
+                if c is None:
+                    unreal.log_warning("[IKEA] {}: no encontre el componente a revelar '{}'".format(e["nombre"], rv["objeto"]))
+                    continue
+                p = unreal.PistaAnimacion()
+                p.set_editor_property("componente", unreal.Name(c.get_name()))
+                p.set_editor_property("final", c.get_relative_transform())
+                p.set_editor_property("revelado", [unreal.Vector2D(float(q[0]), float(q[1])) for q in rv["cuadros"]])
+                # Revelado v2: RevDir.x = numero de canal UV con la posicion a lo largo de la guirnalda
+                p.set_editor_property("rev_dir", unreal.Vector(float(canal_revelado(c)), 0.0, 0.0))
+                pistas.append(p)
+                unreal.log("[IKEA] {}: revelado de {} ({} cuadros)".format(e["nombre"], c.get_name(), len(rv["cuadros"])))
             ok &= poner(ctrl, "Pistas", pistas)
             if pistas:
                 ok &= poner(ctrl, "Retraso", float(e["retraso"]))

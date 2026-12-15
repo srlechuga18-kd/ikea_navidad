@@ -41,6 +41,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "IKEA|Decoracion", meta = (WorldContext = "WorldContextObject"))
 	static void AplicarPistas(const UObject* WorldContextObject, FName Etiqueta, const TArray<FPistaAnimacion>& Pistas, float Tiempo, float FPS = 24.f);
 
+	/** Guirnaldas que se enrollan: mueve RevMin/RevMax de sus materiales segun la pista (lo llama AplicarPistas). */
+	static void AplicarRevelado(const UObject* WorldContextObject, FName Etiqueta, const FPistaAnimacion& Pista, float Tiempo, float FPS);
+
 	/** "Pop" para elementos sin animacion de arte: escala desde 0 (Escalar/Desvanecer) o cae 50 cm (Caer). */
 	UFUNCTION(BlueprintCallable, Category = "IKEA|Decoracion", meta = (WorldContext = "WorldContextObject"))
 	static void AplicarPop(const UObject* WorldContextObject, FName Etiqueta, FName Raiz, const FTransform& FinalRaiz, float Alpha, EAnimacionAparicion Tipo);

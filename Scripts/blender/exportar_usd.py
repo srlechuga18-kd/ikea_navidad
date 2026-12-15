@@ -73,6 +73,119 @@ for col in bpy.data.collections:
     if col.name in NO_ES_DECORACION:
         objs_geo.update(col.all_objects)
 
+# --- Guirnaldas que "se enrollan" (15 dic) ---
+# Arte las anima con una malla que se DESLIZA sobre una curva (modificador Curve + mover el objeto).
+# Esa deformacion no viaja en el USD: llega la guirnalda ya enrollada (frame final) y, si mandaramos el
+# movimiento del objeto, en Unreal entraria volando desde 15-23 m. En su lugar medimos, cuadro por cuadro,
+# QUE TRAMO de la espiral ya esta cubierto (en altura) y Unreal lo revela con el material (RevMin/RevMax).
+# Se hace AQUI, antes de convertir curvas a malla (despues ya no existe el modificador Curve).
+REVELADO = {}
+if MODO_DECO:
+    import numpy as _np
+    _cand = [o for o in objs_deco
+             if o.type == "MESH" and o.animation_data and o.animation_data.action
+             and any(m.type == "CURVE" and m.object is not None and m.show_viewport for m in o.modifiers)]
+
+    def _realizar_grupo():
+        g = bpy.data.node_groups.get("IKEA_Realizar")
+        if g is None:
+            g = bpy.data.node_groups.new("IKEA_Realizar", "GeometryNodeTree")
+            g.interface.new_socket(name="Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+            g.interface.new_socket(name="Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+            a, b, r = g.nodes.new("NodeGroupInput"), g.nodes.new("NodeGroupOutput"), g.nodes.new("GeometryNodeRealizeInstances")
+            g.links.new(a.outputs[0], r.inputs[0])
+            g.links.new(r.outputs[0], b.inputs[0])
+        return g
+
+    def _local(obj):
+        """Vertices de la malla evaluada, en el espacio local del objeto."""
+        dg = bpy.context.evaluated_depsgraph_get()
+        ev = obj.evaluated_get(dg)
+        me = ev.to_mesh()
+        n = len(me.vertices)
+        co = _np.empty(n * 3, dtype=_np.float64)
+        me.vertices.foreach_get("co", co)
+        ev.to_mesh_clear()
+        return co.reshape(n, 3)
+
+    for o in _cand:
+        mc = [m for m in o.modifiers if m.type == "CURVE" and m.object is not None and m.show_viewport][-1]
+        curva = mc.object
+        # Si hay Geometry Nodes antes del Curve, sus piezas pueden ser INSTANCIAS: las volvemos malla real
+        # justo antes del Curve, para contar los MISMOS vertices con y sin el Curve (mismo orden).
+        if any(m.type == "NODES" for m in o.modifiers):
+            mr = o.modifiers.new("IKEA_Realizar_Rev", "NODES")
+            mr.node_group = _realizar_grupo()
+            destino = list(o.modifiers).index(mc)
+            try:
+                o.modifiers.move(len(o.modifiers) - 1, destino)
+            except Exception:
+                with bpy.context.temp_override(object=o, active_object=o):
+                    bpy.ops.object.modifier_move_to_index(modifier=mr.name, index=destino)
+            print("[IKEA] {}: modificadores {}".format(o.name, [m.type for m in o.modifiers]))
+        escena.frame_set(escena.frame_end)
+        bpy.context.view_layer.update()
+        final_loc = _local(o)
+        # Coordenadas ANTES de enrollar (sin el Curve): la posicion de cada vertice A LO LARGO de la guirnalda
+        mc.show_viewport = False
+        bpy.context.view_layer.update()
+        recta = _local(o)
+        mc.show_viewport = True
+        bpy.context.view_layer.update()
+        if len(final_loc) == 0 or len(recta) != len(final_loc):
+            print("[IKEA] AVISO revelado {}: vertices con Curve {} != sin Curve {} (se omite)".format(o.name, len(final_loc), len(recta)))
+            continue
+        eje = "XYZ".index(mc.deform_axis[-1])
+        signo = -1.0 if mc.deform_axis.startswith("NEG") else 1.0
+        recta_h = _np.c_[recta, _np.ones(len(recta))]
+
+        def a_en_curva():
+            """Coordenada de cada vertice sobre el eje que el Curve enrolla, en el espacio de la curva (frame actual)."""
+            m = _np.array(curva.matrix_world.inverted() @ o.matrix_world)
+            return (recta_h @ m.T)[:, eje] * signo
+
+        escena.frame_set(escena.frame_end)
+        bpy.context.view_layer.update()
+        mw_final = o.matrix_world.copy()
+        mwf = _np.array(mw_final)
+        final = final_loc @ mwf[:3, :3].T + mwf[:3, 3]
+        a_final = a_en_curva()
+        a_min, a_max = float(a_final.min()), float(a_final.max())
+        rango = max(a_max - a_min, 1e-9)
+        u = (a_final - a_min) / rango                   # 0 = inicio de la guirnalda, 1 = su punta (en el frame final)
+        cmin, cmax = final.min(axis=0) - 0.05, final.max(axis=0) + 0.05     # caja de la guirnalda enrollada (+5 cm)
+        cuadros, err = [], []
+        for f in range(escena.frame_start, escena.frame_end + 1):
+            escena.frame_set(f)
+            det = abs(o.matrix_world.to_3x3().determinant())
+            pts = _local(o)
+            if det < 1e-12 or len(pts) != len(u):
+                cuadros.append([1.0e6, -1.0e6])          # escala 0: no se ve nada
+                continue
+            mw = _np.array(o.matrix_world)
+            pts = pts @ mw[:3, :3].T + mw[:3, 3]
+            sobre = _np.all((pts >= cmin) & (pts <= cmax), axis=1)   # vertices que ya estan sobre la espiral
+            if not sobre.any():
+                cuadros.append([1.0e6, -1.0e6])
+                continue
+            a_f = (a_en_curva()[sobre] - a_min) / rango
+            cuadros.append([round(float(a_f.min()), 5), round(float(a_f.max()), 5)])
+            # Comprobacion: un vertice sobre la espiral en este frame debe estar donde esta, en el frame final,
+            # el vertice con la misma coordenada a lo largo de la guirnalda
+            if f % 10 == 0 and sobre.sum() > 10:
+                idx = _np.searchsorted(_np.sort(u), a_f[:: max(1, len(a_f) // 50)])
+                orden = _np.argsort(u)
+                cerca = final[orden[_np.clip(idx, 0, len(u) - 1)]]
+                err.append(float(_np.median(_np.linalg.norm(cerca - pts[sobre][:: max(1, len(a_f) // 50)], axis=1))))
+        ult = cuadros[-1]
+        cambia = [i for i, c in enumerate(cuadros) if abs(c[0] - ult[0]) > 1e-3 or abs(c[1] - ult[1]) > 1e-3]
+        REVELADO[o.name] = dict(dir=[0.0, 0.0, 0.0], cuadros=cuadros, cambia=cambia, u=u,
+                                caja=[list(map(float, cmin + 0.05)), list(map(float, cmax - 0.05))])
+        print("[IKEA] Revelado {}: {} vertices, frames {}-{}, final [{:.3f}, {:.3f}], largo {:.2f} m, error de comprobacion {} m".format(
+            o.name, len(u), (cambia[0] if cambia else "-"), (cambia[-1] if cambia else "-"), ult[0], ult[1], rango,
+            [round(e, 3) for e in err]))
+    escena.frame_set(escena.frame_end)
+
 # --- Curvas -> malla ---
 # Las guirnaldas y tiras de luces son curvas (con bisel o Geometry Nodes). El USD las escribe como
 # "BasisCurves" y Unreal NO las importa: por eso no salian los colgantes ni las luces.
@@ -83,11 +196,7 @@ curvas = [o for o in bpy.context.view_layer.objects
           if o.visible_get() and (o.type in ("CURVE", "CURVES", "SURFACE", "FONT")
                                   or (o.type == "MESH" and any(m.type == "NODES" for m in o.modifiers)))]
 # (las mallas con Geometry Nodes tambien: su resultado depende de las piezas de GEO)
-if curvas:
-    escena.frame_set(escena.frame_end)
-    nombres = [o.name for o in curvas]
-    # Algunos Geometry Nodes dejan sus piezas como INSTANCIAS (cascabeles y focos de la repisa) y
-    # "Convert to Mesh" las tira. Agregamos al final un modificador que las vuelve malla real.
+def _grupo_realizar():
     realizar = bpy.data.node_groups.get("IKEA_Realizar")
     if realizar is None:
         realizar = bpy.data.node_groups.new("IKEA_Realizar", "GeometryNodeTree")
@@ -98,18 +207,72 @@ if curvas:
         n_real = realizar.nodes.new("GeometryNodeRealizeInstances")
         realizar.links.new(n_in.outputs[0], n_real.inputs[0])
         realizar.links.new(n_real.outputs[0], n_out.inputs[0])
-    for o in curvas:
+    return realizar
+
+
+def _convertir(lista, que):
+    if not lista:
+        return
+    escena.frame_set(escena.frame_end)
+    nombres = [o.name for o in lista]
+    # Algunos Geometry Nodes dejan sus piezas como INSTANCIAS (cascabeles y focos de la repisa) y
+    # "Convert to Mesh" las tira. Agregamos al final un modificador que las vuelve malla real.
+    realizar = _grupo_realizar()
+    for o in lista:
         try:
             o.modifiers.new("IKEA_Realizar", "NODES").node_group = realizar
         except Exception as e:
             print("[IKEA] No pude agregar Realize Instances a", o.name, e)
     try:
-        with bpy.context.temp_override(selected_objects=curvas, selected_editable_objects=curvas,
-                                       active_object=curvas[0], object=curvas[0]):
+        with bpy.context.temp_override(selected_objects=lista, selected_editable_objects=lista,
+                                       active_object=lista[0], object=lista[0]):
             bpy.ops.object.convert(target="MESH")
-        print("[IKEA] Curvas convertidas a malla:", len(nombres), nombres[:10])
+        print("[IKEA] {} convertidas a malla:".format(que), len(nombres), nombres[:10])
     except Exception as e:
-        print("[IKEA] ERROR convirtiendo curvas a malla:", e)
+        print("[IKEA] ERROR convirtiendo {} a malla:".format(que), e)
+
+
+# PRIMERO las guirnaldas que se enrollan: si su curva espiral se convierte antes, su modificador Curve
+# se queda sin curva y la guirnalda se exportaria RECTA. Asi quedan horneadas ya enrolladas (frame final).
+enrolladas = [o for o in bpy.context.view_layer.objects if o.name in REVELADO]
+_convertir(enrolladas, "Guirnaldas enrolladas")
+# Su posicion FINAL en el mundo, ANTES de convertir su curva padre: arte las cuelga de la curva con
+# "Path Animation" (la curva arrastra a sus hijos); al volverse malla ese efecto desaparece y la guirnalda
+# se recorria ~2 m (asi llego a Unreal el 15 dic: desfasada y casi bajo el piso).
+_mundo_final = {o.name: o.matrix_world.copy() for o in enrolladas}
+for o in enrolladas:
+    u = REVELADO[o.name]["u"]
+    me = o.data
+    if len(me.vertices) != len(u):
+        print("[IKEA] AVISO revelado {}: la malla convertida tiene {} vertices y se midieron {}".format(o.name, len(me.vertices), len(u)))
+        continue
+    # Nombre "st1": el importador USD de Unreal solo trae los UVs que usa algun material o los que siguen su
+    # convencion (st, st1, st2...). Con otro nombre ("zRevelado", 15 dic) lo tiraba y el material leia el UV
+    # de textura: las guirnaldas se revelaban "al azar".
+    for viejo in [l.name for l in me.uv_layers if l.name == "st1"]:
+        me.uv_layers[viejo].name = "st1_arte"
+    capa = me.uv_layers.new(name="st1")
+    vi = _np.empty(len(me.loops), dtype=_np.int64)
+    me.loops.foreach_get("vertex_index", vi)
+    uv = _np.zeros((len(me.loops), 2), dtype=_np.float32)
+    uv[:, 0] = u[vi]
+    capa.data.foreach_set("uv", uv.ravel())
+    print("[IKEA] Guirnalda enrollada {}: UV de revelado 'st1' escrito (UVs: {})".format(o.name, [l.name for l in me.uv_layers]))
+for o in enrolladas:
+    REVELADO[o.name].pop("u", None)
+curvas = [o for o in curvas if o.name not in REVELADO]
+_convertir(curvas, "Curvas")
+escena.frame_set(escena.frame_end)
+for _n, _mw in _mundo_final.items():
+    _o = bpy.data.objects.get(_n)
+    if _o is None:
+        continue
+    _o.animation_data_clear()        # su "animacion" ya es el revelado; si no, la accion la volveria a mover
+    bpy.context.view_layer.update()
+    _o.matrix_world = _mw
+    bpy.context.view_layer.update()
+    _d = max(abs(_o.matrix_world[i][j] - _mw[i][j]) for i in range(3) for j in range(4))
+    print("[IKEA] Guirnalda enrollada {}: posicion final fijada (diferencia {:.5f})".format(_n, _d))
 
 if not MODO_DECO:
     # SALA: fuera la decoracion. Ocultarla no basta (Blender 5 la escribe como prims "invisibles" y
@@ -203,7 +366,10 @@ else:
     def centro_mundo(objs):
         pts = []
         for o in objs:
-            if o.type in ("MESH", "CURVE", "FONT", "SURFACE", "META"):
+            if o.name in REVELADO:      # guirnalda enrollada: su caja real (bound_box seria la malla sin deformar)
+                mn, mx = REVELADO[o.name]["caja"]
+                pts += [Vector(mn), Vector(mx)]
+            elif o.type in ("MESH", "CURVE", "FONT", "SURFACE", "META"):
                 pts += [o.matrix_world @ Vector(c) for c in o.bound_box]
         if not pts:
             pts = [o.matrix_world.translation for o in objs]
@@ -224,7 +390,8 @@ else:
     S = Matrix.Diagonal((1.0, -1.0, 1.0, 1.0))  # Unreal invierte Y respecto a Blender/USD
     # Solo se mueven los objetos con animacion PROPIA (keyframes). Los adornos que solo cuelgan del pino
     # no tienen: en la sala el pino ya esta, asi que usan el "pop" de Unreal.
-    con_accion = [o for o in objs_deco if tiene_accion(o)]
+    # (las guirnaldas que se enrollan NO: su "animacion" es el revelado medido arriba, no moverse)
+    con_accion = [o for o in objs_deco if tiene_accion(o) and o.name not in REVELADO]
     finales = {o: relativa(o) for o in con_accion}
     muestras = {o: [] for o in con_accion}
     for f in range(escena.frame_start, escena.frame_end + 1):
@@ -258,10 +425,14 @@ else:
         # Objetos del elemento que se mueven (la raiz y tambien hijos con animacion propia, p. ej. estrellas)
         moviles = {o: frames_con_cambio(o) for o in objs if o in muestras}
         moviles = {o: fr for o, fr in moviles.items() if fr}
-        animados = []
-        if moviles:
-            ini = min(fr[0] for fr in moviles.values())
-            fin = min(max(fr[-1] for fr in moviles.values()) + 1, escena.frame_end - escena.frame_start)
+        revelar = {o: REVELADO[o.name] for o in objs if o.name in REVELADO and REVELADO[o.name]["cambia"]}
+        animados, revelado = [], []
+        if moviles or revelar:
+            ini = min([fr[0] for fr in moviles.values()] + [rv["cambia"][0] for rv in revelar.values()])
+            fin = min(max([fr[-1] for fr in moviles.values()] + [rv["cambia"][-1] for rv in revelar.values()]) + 1,
+                      escena.frame_end - escena.frame_start)
+            for o in sorted(revelar, key=lambda x: x.name):
+                revelado.append(dict(objeto=o.name, dir=revelar[o]["dir"], cuadros=revelar[o]["cuadros"][ini:fin + 1]))
             for o in sorted(moviles, key=lambda x: x.name):
                 cuadros = []
                 for m in muestras[o][ini:fin + 1]:
@@ -282,7 +453,7 @@ else:
         elementos.append(dict(nombre=r.name, coleccion=col, pregunta=pregunta, opcion=OPCION_DECO,
                               objetos=[o.name for o in objs], centro=[round(c.x, 3), round(c.y, 3), round(c.z, 3)],
                               retraso=round(retraso, 4), duracion=round(duracion, 4), fps=fps,
-                              animados=animados, luces=luces, luces_pos=luces_pos))
+                              animados=animados, revelado=revelado, luces=luces, luces_pos=luces_pos))
     # Luces sueltas (sin padre) como la vela de CandleBoot: arte no las emparento con su adorno.
     # Solas serian un elemento que no se ve y la luz quedaria prendida desde el inicio.
     # Se cuelgan del elemento con geometria mas cercano de su misma coleccion.
@@ -306,7 +477,7 @@ else:
     for e in sorted(elementos, key=lambda e: (e["pregunta"], e["coleccion"], e["nombre"])):
         print("[IKEA]   P{} O{}  {:24s} col={:24s} anim={:>5.2f}s  centro=({:5.2f},{:5.2f},{:5.2f})  animados={}{}".format(
             e["pregunta"], e["opcion"], e["nombre"][:24], e["coleccion"][:24], e["duracion"], *e["centro"],
-            len(e["animados"]), "  luces={}".format(e["luces"]) if e["luces"] else ""))
+            len(e["animados"]) + len(e["revelado"]), "  luces={}".format(e["luces"]) if e["luces"] else ""))
 
 # --- Ancla: el ORIGEN de la escena de arte ---
 # El encuadre (donde queda la sala respecto al LED) se decide en Unreal con el actor ANCLA_SALA.
@@ -728,6 +899,15 @@ for nombre_mat, objs in sorted(usados.items()):
         continue
     bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
     if bsdf is None:
+        # Sin Principled pero de vidrio/plastico (Glass, Refraction, Translucent): p. ej. "Plastic_Transparent",
+        # las estrellitas de la guirnalda de la opcion 2 (el foco va ADENTRO). Antes se quedaba con el material
+        # crudo del USD: opaco (tapaba la luz) y sin el revelado de la animacion.
+        tipos = {n.type: n for n in mat.node_tree.nodes}
+        nodo_v = next((tipos[t] for t in ("BSDF_GLASS", "BSDF_REFRACTION", "BSDF_TRANSLUCENT") if t in tipos), None)
+        if nodo_v is not None and MODO_DECO:
+            col = nodo_v.inputs.get("Color")
+            materiales_vidrio.append(dict(material=nombre_mat, objetos=objs, transmision=1.0, motivo=[nodo_v.type],
+                                          color=None if (col is None or col.is_linked) else list(col.default_value)[:3]))
         continue
     origen_color = origen(bsdf.inputs["Base Color"])
     if origen_color is not None and origen_color.type == "TEX_IMAGE":
@@ -784,6 +964,16 @@ for nombre_mat, objs in sorted(usados.items()):
     met = bsdf.inputs["Metallic"]
     receta["metal"] = float(met.default_value) if not met.is_linked else 0.0   # esferas de la corona: metalicas
     materiales_ajuste.append(receta)
+
+# Diagnostico: que receta le toco a cada material de las guirnaldas que se enrollan
+for _n in REVELADO:
+    for _m, _objs in usados.items():
+        if _n in _objs:
+            _r = ("ajuste" if any(r["material"] == _m for r in materiales_ajuste) else
+                  "vidrio" if any(r["material"] == _m for r in materiales_vidrio) else "otro (emisivo, producto o sin traducir)")
+            _mt = bpy.data.materials.get(_m)
+            _tipos = sorted({nd.type for nd in _mt.node_tree.nodes}) if _mt and _mt.node_tree else []
+            print("[IKEA] Material de guirnalda {} -> {} | {} | nodos {}".format(_m, _r, _n, _tipos))
 
 # --- Materiales que BRILLAN con color plano (focos, tiras LED, estrellas de luz) ---
 # El USD lleva el emisivo, pero Unreal lo importa debil o sin el color. Los mandamos a M_IKEA_Foco
@@ -886,7 +1076,7 @@ for me in {o.data for o in bpy.data.objects if o.type == "MESH" and o.data is no
                     usados.add(nombre_uv)
     activo = next((u.name for u in uvs if u.active_render), uvs[0].name)
     for nombre_uv in [u.name for u in uvs]:
-        if nombre_uv != activo and nombre_uv not in usados:
+        if nombre_uv != activo and nombre_uv not in usados and nombre_uv != "st1":
             try:
                 uvs.remove(uvs[nombre_uv])
                 quitados.append("{}:{}".format(me.name, nombre_uv))

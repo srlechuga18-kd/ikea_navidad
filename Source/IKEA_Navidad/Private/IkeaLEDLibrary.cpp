@@ -4,6 +4,8 @@
 #include "Engine/Engine.h"
 #include "Components/SceneComponent.h"
 #include "Components/LightComponent.h"
+#include "Components/PrimitiveComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/UnrealType.h"
 
 bool UIkeaLEDLibrary::EstadoDesdePantalla(const FString& Pantalla, EEstadoLED& Estado)
@@ -104,6 +106,10 @@ void UIkeaLEDLibrary::AplicarPistas(const UObject* WorldContextObject, FName Eti
 {
 	for (const FPistaAnimacion& Pista : Pistas)
 	{
+		if (Pista.Revelado.Num() > 0)
+		{
+			AplicarRevelado(WorldContextObject, Etiqueta, Pista, Tiempo, FPS);
+		}
 		const int32 Num = Pista.Cuadros.Num();
 		USceneComponent* C = Num > 0 ? BuscarComponenteDeco(WorldContextObject, Etiqueta, Pista.Componente) : nullptr;
 		if (!C)
@@ -117,6 +123,57 @@ void UIkeaLEDLibrary::AplicarPistas(const UObject* WorldContextObject, FName Eti
 		Delta.Blend(Pista.Cuadros[I0], Pista.Cuadros[I1], Frame - I0);
 		// Delta se aplica en el espacio local del objeto, antes de su pose final (Blender: Final @ Delta)
 		C->SetRelativeTransform(Delta * Pista.Final);
+	}
+}
+
+void UIkeaLEDLibrary::AplicarRevelado(const UObject* WorldContextObject, FName Etiqueta, const FPistaAnimacion& Pista, float Tiempo, float FPS)
+{
+	USceneComponent* C = BuscarComponenteDeco(WorldContextObject, Etiqueta, Pista.Componente);
+	const int32 Num = Pista.Revelado.Num();
+	if (!C || Num == 0)
+	{
+		return;
+	}
+	const float Frame = FMath::Clamp(Tiempo * FPS, 0.f, float(Num - 1));
+	const int32 I0 = FMath::FloorToInt(Frame);
+	const int32 I1 = FMath::Min(I0 + 1, Num - 1);
+	const FVector2D& A = Pista.Revelado[I0];
+	const FVector2D& B = Pista.Revelado[I1];
+	FVector2D R;
+	if (A.X > A.Y || B.X > B.Y)
+	{
+		R = (Frame - I0) < 0.5f ? A : B;      // uno de los dos es "nada visible": sin interpolar
+	}
+	else
+	{
+		R = A + (B - A) * (double)(Frame - I0);
+	}
+	// Como un MaterialPropertyBlock de Unity: cada pieza de la guirnalda usa su propia instancia dinamica
+	// (los demas objetos con el mismo material no se ven afectados).
+	TArray<USceneComponent*> Piezas;
+	C->GetChildrenComponents(true, Piezas);   // (vacia el arreglo antes de llenarlo: C se agrega despues)
+	Piezas.Add(C);
+	for (USceneComponent* S : Piezas)
+	{
+		UPrimitiveComponent* P = Cast<UPrimitiveComponent>(S);
+		if (!P)
+		{
+			continue;
+		}
+		for (int32 i = 0; i < P->GetNumMaterials(); ++i)
+		{
+			UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(P->GetMaterial(i));
+			if (!MID)
+			{
+				MID = P->CreateAndSetMaterialInstanceDynamic(i);
+			}
+			if (MID)
+			{
+				MID->SetScalarParameterValue(TEXT("RevMin"), (float)R.X);
+				MID->SetScalarParameterValue(TEXT("RevMax"), (float)R.Y);
+				MID->SetVectorParameterValue(TEXT("RevDir"), FLinearColor((float)Pista.RevDir.X, (float)Pista.RevDir.Y, (float)Pista.RevDir.Z, 0.f));
+			}
+		}
 	}
 }
 
