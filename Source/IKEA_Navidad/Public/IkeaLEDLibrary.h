@@ -67,6 +67,20 @@ public:
 
 	/** AplicarRespuestaDeco para cada respuesta de la lista (red de seguridad al llegar a scene.building
 	 *  o tras una reconexion). Regresa los segundos de la animacion mas larga que haya arrancado. */
+	/**
+	 * Cuantas preguntas del quiz ya quedaron CERRADAS (la familia ya le dio Continuar), segun la pantalla del touch:
+	 * en "quiz" = state.questionIndex del mensaje (estar en la pregunta 2 = la 1 cerrada); despues del quiz = 3; antes = 0.
+	 */
+	UFUNCTION(BlueprintPure, Category = "IKEA|Quiz")
+	static int32 PreguntasCerradas(const FString& Pantalla, const FString& Json);
+
+	/**
+	 * Anima (o muestra sin animar) las respuestas de las preguntas ya cerradas (Pregunta <= Cerradas).
+	 * Las que ya se ven no se repiten. Regresa los segundos de la animacion mas larga que arranco.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "IKEA|Decoracion", meta = (WorldContext = "WorldContextObject"))
+	static float AplicarRespuestasCerradas(const UObject* WorldContextObject, const TArray<UOpcionDecoracion*>& Respuestas, int32 Cerradas, bool bAnimar = true);
+
 	UFUNCTION(BlueprintCallable, Category = "IKEA|Decoracion", meta = (WorldContext = "WorldContextObject"))
 	static float AsegurarRespuestasDeco(const UObject* WorldContextObject, const TArray<UOpcionDecoracion*>& Respuestas, bool bAnimar = true);
 

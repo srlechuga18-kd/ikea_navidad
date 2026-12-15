@@ -7,6 +7,9 @@
 #include "Components/PrimitiveComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/UnrealType.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 bool UIkeaLEDLibrary::EstadoDesdePantalla(const FString& Pantalla, EEstadoLED& Estado)
 {
@@ -319,6 +322,41 @@ float UIkeaLEDLibrary::AplicarRespuestaDeco(const UObject* WorldContextObject, U
 	}
 	UE_LOG(LogTemp, Log, TEXT("[IKEA] Respuesta P%d O%d: %d aparecen (%s), %d se esconden, termina en %.2f s"),
 		Nueva->Pregunta, Nueva->Opcion, Aparecen, bAnimar ? TEXT("animado") : TEXT("sin animar"), Esconden, Fin);
+	return Fin;
+}
+
+int32 UIkeaLEDLibrary::PreguntasCerradas(const FString& Pantalla, const FString& Json)
+{
+	if (Pantalla == TEXT("quiz"))
+	{
+		// Como JsonUtility en Unity: leemos state.questionIndex (la pregunta que esta EN PANTALLA, base cero)
+		TSharedPtr<FJsonObject> Raiz;
+		const TSharedPtr<FJsonObject>* Estado = nullptr;
+		double Indice = 0.0;
+		if (FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Raiz) && Raiz.IsValid()
+			&& Raiz->TryGetObjectField(TEXT("state"), Estado) && Estado && Estado->IsValid()
+			&& (*Estado)->TryGetNumberField(TEXT("questionIndex"), Indice))
+		{
+			return FMath::Clamp(static_cast<int32>(Indice), 0, 3);
+		}
+		return 0;
+	}
+	static const TSet<FString> DespuesDelQuiz = {
+		TEXT("scene.building"), TEXT("scene.ready"), TEXT("photo.prepare"), TEXT("photo.countdown"),
+		TEXT("photo.capture"), TEXT("photo.preview"), TEXT("delivery"), TEXT("complete") };
+	return DespuesDelQuiz.Contains(Pantalla) ? 3 : 0;
+}
+
+float UIkeaLEDLibrary::AplicarRespuestasCerradas(const UObject* WorldContextObject, const TArray<UOpcionDecoracion*>& Respuestas, int32 Cerradas, bool bAnimar)
+{
+	float Fin = 0.f;
+	for (UOpcionDecoracion* R : Respuestas)
+	{
+		if (R && R->Pregunta <= Cerradas)
+		{
+			Fin = FMath::Max(Fin, AplicarRespuestaDeco(WorldContextObject, R, bAnimar));
+		}
+	}
 	return Fin;
 }
 
