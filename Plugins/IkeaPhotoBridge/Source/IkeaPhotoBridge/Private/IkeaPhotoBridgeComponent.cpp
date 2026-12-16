@@ -1,6 +1,4 @@
 #include "IkeaPhotoBridgeComponent.h"
-#include "Misc/Paths.h"
-#include "Misc/FileHelper.h"
 #include "IWebSocket.h"
 #include "WebSocketsModule.h"
 #include "Dom/JsonObject.h"
@@ -13,28 +11,7 @@ UIkeaPhotoBridgeComponent::UIkeaPhotoBridgeComponent()
     PrimaryComponentTick.bCanEverTick = true;
     PrimaryComponentTick.TickInterval = 1.f;
 }
-void UIkeaPhotoBridgeComponent::BeginPlay()
-{
-    Super::BeginPlay();
-    // 15 dic: IP/token del touch desde "ikea_led.json" (junto al ejecutable), para cambiarlos sin recompilar.
-    // Si no hay archivo o falta un campo, se quedan los valores del Blueprint.
-    const TArray<FString> Carpetas = { FPaths::RootDir(), FPaths::ProjectDir(), FPaths::LaunchDir(), FPaths::ProjectSavedDir(), FPaths::Combine(FPaths::ProjectContentDir(), TEXT("ConfigLED")) };
-    for (const FString& C : Carpetas)
-    {
-        const FString Ruta = FPaths::ConvertRelativePathToFull(FPaths::Combine(C, TEXT("ikea_led.json")));
-        FString Texto; TSharedPtr<FJsonObject> J;
-        if (FPaths::FileExists(Ruta) && FFileHelper::LoadFileToString(Texto, *Ruta)
-            && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Texto), J) && J.IsValid())
-        {
-            FString Url, Tok;
-            if (J->TryGetStringField(TEXT("url"), Url) && !Url.IsEmpty()) ServerUrl = Url;
-            if (J->TryGetStringField(TEXT("token"), Tok) && !Tok.IsEmpty()) Token = Tok;
-            UE_LOG(LogTemp, Log, TEXT("[IKEA] Bridge: config de %s (url %s)"), *Ruta, *ServerUrl);
-            break;
-        }
-    }
-    Connect();
-}
+void UIkeaPhotoBridgeComponent::BeginPlay() { Super::BeginPlay(); Connect(); }
 void UIkeaPhotoBridgeComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
     Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
